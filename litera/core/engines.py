@@ -3,7 +3,7 @@ OCR engine layer.
 
 Currently backed by Tesseract 5 (LSTM). The engine is located in this order:
   1. LITERA_TESSERACT / TESSERACT_CMD environment variable
-  2. the portable copy inside the Litera folder (runtime/env/...)
+  2. the portable copy inside the Litera folder (runtime/tesseract)
   3. tesseract on PATH
   4. the usual Windows install locations
 
@@ -66,10 +66,7 @@ def _tesseract_candidates() -> list[pathlib.Path | str]:
     for var in ("LITERA_TESSERACT", "TESSERACT_CMD"):
         if os.environ.get(var):
             found.append(pathlib.Path(os.environ[var]))
-    found += [
-        RUNTIME / "env" / "Library" / "bin" / "tesseract.exe",  # conda-forge, Windows
-        RUNTIME / "env" / "bin" / "tesseract",                 # conda-forge, macOS/Linux
-    ]
+    found.append(RUNTIME / "tesseract" / "tesseract.exe")  # portable copy set up by Litera.exe
     on_path = shutil.which("tesseract")
     if on_path:
         found.append(on_path)

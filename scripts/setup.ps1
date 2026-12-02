@@ -1,12 +1,12 @@
 ﻿<#
   Litera - first run setup (Windows)
 
-  Downloads everything Litera needs into this folder only:
-    runtime\micromamba.exe   package manager (single file)
-    runtime\env\             Python 3.12 + Tesseract 5 from conda-forge
-    runtime\tessdata\        every Tesseract language and script model
-  Nothing is installed system-wide and no administrator rights are needed.
-  Deleting the Litera folder removes everything.
+  Downloads what Litera needs into this folder:
+    runtime\python\      Python 3.13 (official python.org NuGet package, portable)
+    runtime\tesseract\   Tesseract 5 (UB Mannheim build; an existing installation is reused)
+    runtime\tessdata\    every Tesseract language and script model
+  No administrator rights are needed unless Windows asks for them while
+  installing Tesseract. Deleting the Litera folder removes Litera.
 
   Litera.exe runs this automatically. To run it by hand:
     powershell -ExecutionPolicy Bypass -File scripts\setup.ps1 -Root <Litera folder>
@@ -15,18 +15,22 @@ param([Parameter(Mandatory = $true)][string]$Root)
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
-try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch { }
 try { $Host.UI.RawUI.WindowTitle = 'Litera - Kurulum / Setup' } catch { }
+
+$PythonSeries   = '3.13'
+$PythonFallback = '3.13.14'
+$TesseractUrl   = 'https://github.com/UB-Mannheim/tesseract/releases/download/v5.4.0.20240606/tesseract-ocr-w64-setup-5.4.0.20240606.exe'
+$TessdataUrl    = 'https://github.com/tesseract-ocr/tessdata_fast/archive/refs/heads/main.zip'
 
 $Root      = (Resolve-Path $Root).Path
 $Runtime   = Join-Path $Root 'runtime'
-$EnvDir    = Join-Path $Runtime 'env'
+$PyDir     = Join-Path $Runtime 'python'
+$TessDir   = Join-Path $Runtime 'tesseract'
 $Tessdata  = Join-Path $Runtime 'tessdata'
 $Downloads = Join-Path $Runtime 'downloads'
 $Logs      = Join-Path $Root 'data\logs'
-$Mamba     = Join-Path $Runtime 'micromamba.exe'
-$Python    = Join-Path $EnvDir 'python.exe'
-$Tesseract = Join-Path $EnvDir 'Library\bin\tesseract.exe'
+$Python    = Join-Path $PyDir 'python.exe'
+$Tesseract = Join-Path $TessDir 'tesseract.exe'
 $Reqs      = Join-Path $Root 'requirements.txt'
 
 New-Item -ItemType Directory -Force -Path $Runtime, $Tessdata, (Join-Path $Tessdata 'script'), $Downloads, $Logs | Out-Null
@@ -38,14 +42,36 @@ function Write-Step([int]$n, [string]$tr, [string]$en) {
     Write-Host ("      {0}" -f $en) -ForegroundColor DarkGray
 }
 
+function Write-Note([string]$text) { Write-Host "      $text" -ForegroundColor DarkGray }
+
 function Get-File([string]$Url, [string]$OutFile) {
-    $curl = Get-Command curl.exe -ErrorAction SilentlyContinue
-    if ($curl) {
-        & $curl.Source -L --fail --retry 4 --retry-delay 3 --connect-timeout 30 --progress-bar -o $OutFile $Url
+    $curl = Join-Path $env:SystemRoot 'System32\curl.exe'
+    if (Test-Path $curl) {
+        & $curl -L --fail --retry 4 --retry-delay 3 --connect-timeout 30 --progress-bar -o $OutFile $Url
         if ($LASTEXITCODE -ne 0) { throw "Download failed ($LASTEXITCODE): $Url" }
     } else {
+        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
         Invoke-WebRequest -Uri $Url -OutFile $OutFile -UseBasicParsing
     }
+}
+
+function Expand-Zip([string]$Zip, [string]$Dest) {
+    New-Item -ItemType Directory -Force -Path $Dest | Out-Null
+    $tar = Join-Path $env:SystemRoot 'System32\tar.exe'
+    if (Test-Path $tar) {
+        & $tar -xf $Zip -C $Dest
+        if ($LASTEXITCODE -eq 0) { return }
+    }
+    Expand-Archive -Path $Zip -DestinationPath $Dest -Force
+}
+
+function Find-SystemTesseract {
+    foreach ($dir in @((Join-Path $env:ProgramFiles 'Tesseract-OCR'),
+                       (Join-Path ${env:ProgramFiles(x86)} 'Tesseract-OCR'),
+                       (Join-Path $env:LOCALAPPDATA 'Programs\Tesseract-OCR'))) {
+        if ($dir -and (Test-Path (Join-Path $dir 'tesseract.exe'))) { return $dir }
+    }
+    return $null
 }
 
 function Assert-Exit([string]$what) {
@@ -57,51 +83,63 @@ try {
     Write-Host '  Litera' -ForegroundColor White
     Write-Host '  İlk açılış kurulumu. İnternet hızına göre 3-10 dakika sürer, yalnızca bir kez yapılır.'
     Write-Host '  First-run setup. Takes 3-10 minutes depending on your connection, only once.' -ForegroundColor DarkGray
-    Write-Host "  $Root" -ForegroundColor DarkGray
+    Write-Note $Root
 
-    # 1. Package manager --------------------------------------------------------
-    Write-Step 1 'Paket yöneticisi indiriliyor (micromamba)' 'Downloading the package manager'
-    if (-not (Test-Path $Mamba)) {
+    # 1. Python -------------------------------------------------------------------
+    Write-Step 1 'Python indiriliyor (taşınabilir, klasör içine)' 'Downloading portable Python into this folder'
+    if (-not (Test-Path $Python)) {
+        $version = $PythonFallback
         try {
-            Get-File 'https://github.com/mamba-org/micromamba-releases/releases/latest/download/micromamba-win-64' $Mamba
-        } catch {
-            Write-Host '      GitHub olmadı, yedek adres deneniyor...' -ForegroundColor DarkGray
-            $archive = Join-Path $Downloads 'micromamba.tar.bz2'
-            Get-File 'https://micro.mamba.pm/api/micromamba/win-64/latest' $archive
-            & tar.exe -xjf $archive -C $Downloads 'Library/bin/micromamba.exe'; Assert-Exit 'Extracting micromamba'
-            Move-Item -Force (Join-Path $Downloads 'Library\bin\micromamba.exe') $Mamba
-        }
-    } else { Write-Host '      Zaten var / already present' -ForegroundColor DarkGray }
+            $index = Invoke-RestMethod -UseBasicParsing 'https://api.nuget.org/v3-flatcontainer/python/index.json'
+            $candidates = $index.versions | Where-Object { $_ -match "^$([regex]::Escape($PythonSeries))\.\d+$" } |
+                          Sort-Object { [version]$_ }
+            if ($candidates) { $version = @($candidates)[-1] }
+        } catch { Write-Note "Sürüm listesi alınamadı, $version kullanılıyor" }
+        Write-Note "Python $version"
+        $pkg = Join-Path $Downloads 'python.zip'
+        Get-File "https://api.nuget.org/v3-flatcontainer/python/$version/python.$version.nupkg" $pkg
+        $tmp = Join-Path $Downloads 'python'
+        Expand-Zip $pkg $tmp
+        if (Test-Path $PyDir) { Remove-Item -Recurse -Force $PyDir }
+        Move-Item (Join-Path $tmp 'tools') $PyDir
+        & $Python -m ensurepip --upgrade --default-pip | Out-Null; Assert-Exit 'Installing pip'
+    } else { Write-Note 'Zaten var / already present' }
 
-    # 2. Python + Tesseract ---------------------------------------------------
-    Write-Step 2 'Python 3.12 ve Tesseract OCR kuruluyor (klasör içine)' 'Installing Python 3.12 and Tesseract OCR into this folder'
-    $env:MAMBA_ROOT_PREFIX = Join-Path $Runtime 'mamba'
-    if (-not ((Test-Path $Python) -and (Test-Path $Tesseract))) {
-        & $Mamba create --yes --prefix $EnvDir --override-channels --channel conda-forge python=3.12 tesseract pip
-        Assert-Exit 'Creating the Python/Tesseract environment'
-        & $Mamba clean --all --yes | Out-Null
-    } else { Write-Host '      Zaten var / already present' -ForegroundColor DarkGray }
+    # 2. Tesseract ----------------------------------------------------------------
+    Write-Step 2 'Tesseract OCR kuruluyor (klasör içine)' 'Installing Tesseract OCR into this folder'
     if (-not (Test-Path $Tesseract)) {
-        $found = Get-ChildItem -Path $EnvDir -Recurse -Filter tesseract.exe -ErrorAction SilentlyContinue | Select-Object -First 1
-        if (-not $found) { throw 'tesseract.exe was not found after installation' }
-        $Tesseract = $found.FullName
-    }
+        # The installer ignores /D and always uses its default folder, so Litera
+        # takes the (self-contained) Tesseract folder from there and keeps its own copy.
+        $system = Find-SystemTesseract
+        if (-not $system) {
+            $setup = Join-Path $Downloads 'tesseract-setup.exe'
+            Get-File $TesseractUrl $setup
+            Write-Note 'Windows izin isterse "Evet"e bas / if Windows asks for permission, choose Yes'
+            $proc = Start-Process -FilePath $setup -ArgumentList '/S' -Wait -PassThru
+            $system = Find-SystemTesseract
+            if (-not $system) { throw "Tesseract installer finished (code $($proc.ExitCode)) but tesseract.exe was not found" }
+        } else { Write-Note "Bilgisayarda kurulu Tesseract bulundu / found: $system" }
+        New-Item -ItemType Directory -Force -Path $TessDir | Out-Null
+        Copy-Item -Path (Join-Path $system '*') -Destination $TessDir -Recurse -Force
+        if (-not (Test-Path $Tesseract)) { throw 'Copying Tesseract into the Litera folder failed' }
+    } else { Write-Note 'Zaten var / already present' }
 
-    # 3. Python packages --------------------------------------------------------
+    # 3. Python packages ------------------------------------------------------------
     Write-Step 3 'Görüntü işleme kütüphaneleri kuruluyor (OpenCV, NumPy, ...)' 'Installing image processing libraries'
     $env:PYTHONUTF8 = '1'
+    $env:PYTHONNOUSERSITE = '1'
     & $Python -m pip install --disable-pip-version-check --no-warn-script-location --upgrade -r $Reqs
     Assert-Exit 'Installing Python packages'
 
-    # 4. Languages --------------------------------------------------------------
+    # 4. Languages -----------------------------------------------------------------
     Write-Step 4 'Tüm diller indiriliyor (120+ dil, 35+ yazı sistemi)' 'Downloading every language (120+ languages, 35+ scripts)'
     $have = @(Get-ChildItem -Path $Tessdata -Filter *.traineddata -ErrorAction SilentlyContinue).Count
     if ($have -lt 100) {
-        $zip = Join-Path $Downloads 'tessdata_fast.zip'
         try {
-            Get-File 'https://github.com/tesseract-ocr/tessdata_fast/archive/refs/heads/main.zip' $zip
-            Write-Host '      Arşiv açılıyor / extracting...' -ForegroundColor DarkGray
-            & tar.exe -xf $zip -C $Downloads; Assert-Exit 'Extracting language data'
+            $zip = Join-Path $Downloads 'tessdata_fast.zip'
+            Get-File $TessdataUrl $zip
+            Write-Note 'Arşiv açılıyor / extracting...'
+            Expand-Zip $zip $Downloads
             $src = Join-Path $Downloads 'tessdata_fast-main'
             Copy-Item -Force (Join-Path $src '*.traineddata') $Tessdata
             Copy-Item -Force (Join-Path $src 'script\*.traineddata') (Join-Path $Tessdata 'script')
@@ -110,23 +148,21 @@ try {
                 Write-Host "      Tüm diller indirilemedi, klasördeki diller kullanılacak: $($_.Exception.Message)" -ForegroundColor Red
             } else { throw }
         }
-    } else { Write-Host "      Zaten var / already present ($have)" -ForegroundColor DarkGray }
-
-    # Tesseract output formats (tsv, hocr...) live in tessdata\configs.
+    } else { Write-Note "Zaten var / already present ($have)" }
+    # Output formats (tsv, hocr, ...) used by Litera live in tessdata\configs.
     if (-not (Test-Path (Join-Path $Tessdata 'configs\tsv'))) {
-        $cfg = Get-ChildItem -Path $EnvDir -Recurse -Directory -Filter configs -ErrorAction SilentlyContinue |
-               Where-Object { Test-Path (Join-Path $_.FullName 'tsv') } | Select-Object -First 1
-        if ($cfg) { Copy-Item -Recurse -Force $cfg.FullName $Tessdata }
+        $cfg = Join-Path $TessDir 'tessdata\configs'
+        if (Test-Path $cfg) { Copy-Item -Recurse -Force $cfg $Tessdata }
     }
 
-    # 5. Verify -----------------------------------------------------------------
+    # 5. Verify --------------------------------------------------------------------
     Write-Step 5 'Kurulum doğrulanıyor' 'Verifying the installation'
     $env:TESSDATA_PREFIX = $Tessdata
-    & $Tesseract --version | Select-Object -First 1; Assert-Exit 'Tesseract'
-    & $Python -c "import cv2, numpy, PIL, pytesseract, starlette, uvicorn, pypdfium2; print('      Python', __import__('sys').version.split()[0], '| OpenCV', cv2.__version__, '| NumPy', numpy.__version__)"
+    & $Tesseract --version 2>&1 | Select-Object -First 1 | ForEach-Object { Write-Note $_ }
+    & $Python -c "import sys, cv2, numpy, PIL, pytesseract, starlette, uvicorn, pypdfium2; print('      Python', sys.version.split()[0], '| OpenCV', cv2.__version__, '| NumPy', numpy.__version__)"
     Assert-Exit 'Python packages'
     $langs = @(Get-ChildItem -Path $Tessdata -Filter *.traineddata).Count + @(Get-ChildItem -Path (Join-Path $Tessdata 'script') -Filter *.traineddata).Count
-    Write-Host "      $langs dil modeli hazır / language models ready"
+    Write-Note "$langs dil modeli hazır / language models ready"
 
     Remove-Item -Recurse -Force $Downloads -ErrorAction SilentlyContinue
     $hash = (Get-FileHash -Algorithm SHA256 $Reqs).Hash

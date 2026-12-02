@@ -2,7 +2,7 @@
 //
 // Double-click and Litera opens in its own window; close the window and every
 // process it started is gone. On the first run it installs the runtime into
-// <Litera folder>\runtime (nothing outside the folder is touched).
+// <Litera folder>\runtime.
 //
 //   1. Ensure a single instance (a second launch just opens another window).
 //   2. Run scripts\setup.ps1 if the runtime is missing or out of date.
@@ -144,8 +144,8 @@ func main() {
 
 // ---------------------------------------------------------------- runtime ---
 
-func (a *app) python() string    { return filepath.Join(a.runtime, "env", "python.exe") }
-func (a *app) tesseract() string { return filepath.Join(a.runtime, "env", "Library", "bin", "tesseract.exe") }
+func (a *app) python() string    { return filepath.Join(a.runtime, "python", "python.exe") }
+func (a *app) tesseract() string { return filepath.Join(a.runtime, "tesseract", "tesseract.exe") }
 
 // runtimeReady reports whether setup finished for the current requirements.txt.
 func (a *app) runtimeReady() bool {
@@ -183,7 +183,6 @@ func (a *app) runSetup() error {
 }
 
 func (a *app) startServer(port int) (*exec.Cmd, <-chan error, error) {
-	env := filepath.Join(a.runtime, "env")
 	logPath := filepath.Join(a.data, "logs", "server.log")
 	out, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
 	if err != nil {
@@ -192,8 +191,8 @@ func (a *app) startServer(port int) (*exec.Cmd, <-chan error, error) {
 	cmd := exec.Command(a.python(), "-m", "litera.server", "--port", strconv.Itoa(port), "--managed")
 	cmd.Dir = a.root
 	cmd.Stdout, cmd.Stderr = out, out
-	pathParts := []string{env, filepath.Join(env, "Library", "bin"), filepath.Join(env, "Library", "usr", "bin"),
-		filepath.Join(env, "Library", "mingw-w64", "bin"), filepath.Join(env, "Scripts")}
+	pathParts := []string{filepath.Join(a.runtime, "tesseract"), filepath.Join(a.runtime, "python"),
+		filepath.Join(a.runtime, "python", "Scripts")}
 	cmd.Env = append(os.Environ(),
 		"PATH="+strings.Join(pathParts, ";")+";"+os.Getenv("PATH"),
 		"LITERA_HOME="+a.root,
@@ -360,7 +359,13 @@ func powershell() string {
 func (a *app) openLog() {
 	dir := filepath.Join(a.data, "logs")
 	_ = os.MkdirAll(dir, 0o755)
-	f, err := os.OpenFile(filepath.Join(dir, "launcher.log"), os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
+	path := filepath.Join(dir, "launcher.log")
+	// Start a fresh log once it grows large; otherwise append, so a second
+	// launch never wipes the log of the instance that is already running.
+	if info, err := os.Stat(path); err == nil && info.Size() > 512*1024 {
+		_ = os.Rename(path, path+".old")
+	}
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
 	if err != nil {
 		f, _ = os.Open(os.DevNull)
 	}
