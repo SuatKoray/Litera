@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Litera</title>
+  <meta name="description" content="Photo to text in 100+ languages.">
+  <meta name="theme-color" content="#172238">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" type="image/png" sizes="64x64" href="/static/icons/icon-64.png">
+  <link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Litera">
+  <link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+  <header class="toolbar">
+    <a class="brand" href="/" aria-label="Litera">
+      <img src="/static/icons/icon-64.png" alt="" width="28" height="28">
+      <span>Litera</span>
+    </a>
+
+    <div class="toolbar-main">
+      <label class="lang-picker">
+        <span class="sr-only" data-i18n="language">Dil</span>
+        <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.6 2.8 3.9 5.8 3.9 9s-1.3 6.2-3.9 9c-2.6-2.8-3.9-5.8-3.9-9S9.4 5.8 12 3Z"/></svg>
+        <select id="opt-lang"><option value="auto" data-i18n="langAuto">Dili otomatik algıla</option></select>
+      </label>
+
+      <details class="menu" id="settings">
+        <summary class="tool" data-i18n-attr="aria-label:settings" aria-label="Ayarlar">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>
+          <span data-i18n="settings">Ayarlar</span>
+        </summary>
+        <div class="menu-panel">
+          <label class="field">
+            <span data-i18n="layout">Sayfa düzeni</span>
+            <select id="opt-psm">
+              <option value="3" data-i18n="psm3">Otomatik</option>
+              <option value="4" data-i18n="psm4">Sütunlu metin</option>
+              <option value="6" data-i18n="psm6">Tek metin bloğu</option>
+              <option value="7" data-i18n="psm7">Tek satır</option>
+              <option value="11" data-i18n="psm11">Dağınık yazı (tabela, etiket)</option>
+            </select>
+          </label>
+          <label class="check">
+            <input type="checkbox" id="opt-pre" checked>
+            <span><b data-i18n="enhance">Görüntüyü iyileştir</b><small data-i18n="enhanceHint">Gölge, ışık, eğiklik ve gürültü düzeltilir. Farkı görmek için kapatıp deneyin.</small></span>
+          </label>
+          <label class="check">
+            <input type="checkbox" id="opt-doc" checked>
+            <span><b data-i18n="docDetect">Belgeyi algıla</b><small data-i18n="docDetectHint">Açılı çekilmiş kâğıdı kenarlarından bulup düzleştirir.</small></span>
+          </label>
+          <div class="field">
+            <span data-i18n="uiLanguage">Arayüz dili</span>
+            <div class="segmented" role="group">
+              <button type="button" data-ui-lang="tr">Türkçe</button>
+              <button type="button" data-ui-lang="en">English</button>
+            </div>
+          </div>
+        </div>
+      </details>
+    </div>
+
+    <div class="toolbar-end">
+      <button class="tool tool-history" type="button" id="history-open" data-i18n-attr="aria-label:history" aria-label="Geçmiş">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></svg>
+      </button>
+      <span class="engine" id="engine" role="status"><i aria-hidden="true"></i><span id="engine-text" data-i18n="engineChecking">Motor kontrol ediliyor</span></span>
+    </div>
+  </header>
+
+  <div class="workspace">
+    <aside class="sidebar" id="sidebar" aria-labelledby="history-title">
+      <div class="sidebar-head">
+        <h2 id="history-title" data-i18n="history">Geçmiş</h2>
+        <button class="link" type="button" id="history-clear" data-i18n="clear">Temizle</button>
+      </div>
+      <ol class="history" id="history"></ol>
+      <p class="history-empty" id="history-empty" data-i18n="historyEmpty">Okuduğun metinler burada listelenir. Görseller kaydedilmez.</p>
+    </aside>
+
+    <main class="stage" id="stage">
+      <!-- Empty state -->
+      <section class="intake" id="intake">
+        <div class="drop" id="drop" tabindex="0">
+          <svg class="drop-art" aria-hidden="true" viewBox="0 0 120 90">
+            <rect x="22" y="6" width="62" height="78" rx="4"/>
+            <path d="M34 24h38M34 34h30M34 44h36M34 54h22"/>
+            <rect class="drop-mark" x="30" y="40" width="46" height="9" rx="2"/>
+            <path class="drop-frame" d="M6 22V8h14M114 22V8h-14M6 68v14h14M114 68v14h-14"/>
+          </svg>
+          <h1 data-i18n="dropTitle">Görsel ya da PDF bırak</h1>
+          <p data-i18n-html="dropText">Fotoğraf, ekran görüntüsü, taranmış belge. <kbd>Ctrl</kbd> + <kbd>V</kbd> ile panodan da yapıştırabilirsin.</p>
+          <div class="drop-actions">
+            <label class="btn btn-primary" for="file-pick">
+              <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 5.5A1.5 1.5 0 0 1 5.5 4H10l2 2h6.5A1.5 1.5 0 0 1 20 7.5v11a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18.5Z"/></svg>
+              <span data-i18n="openFile">Dosya aç</span>
+            </label>
+            <label class="btn btn-camera" for="file-camera">
+              <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 4h6l1.5 2H20a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h3.5L9 4Z"/><circle cx="12" cy="12.5" r="3.6"/></svg>
+              <span data-i18n="takePhoto">Fotoğraf çek</span>
+            </label>
+          </div>
+          <p class="drop-formats" data-i18n="formats">JPG, PNG, WEBP, HEIC, TIFF, BMP ve 50 sayfaya kadar PDF</p>
+          <input type="file" id="file-pick" accept="image/*,.heic,.heif,application/pdf" hidden>
+          <input type="file" id="file-camera" accept="image/*" capture="environment" hidden>
+        </div>
+      </section>
+
+      <!-- Working -->
+      <section class="working" id="working" hidden aria-live="polite">
+        <div class="scan" aria-hidden="true"><img id="working-img" alt=""><i></i></div>
+        <p id="working-text" data-i18n="working">Görüntü iyileştiriliyor ve okunuyor…</p>
+      </section>
+
+      <!-- Error -->
+      <section class="alert" id="alert" hidden role="alert">
+        <p id="alert-text"></p>
+        <button class="btn" type="button" id="alert-back" data-i18n="tryAnother">Başka bir dosya seç</button>
+      </section>
+
+      <!-- Result -->
+      <section class="result" id="result" hidden>
+        <div class="tabs" role="tablist">
+          <button role="tab" id="tab-text" aria-selected="true" data-i18n="tabText">Metin</button>
+          <button role="tab" id="tab-image" aria-selected="false" tabindex="-1" data-i18n="tabImage">Görsel</button>
+          <button role="tab" id="tab-steps" aria-selected="false" tabindex="-1" data-i18n="tabSteps">Adımlar</button>
+        </div>
+
+        <div class="split">
+          <section class="pane pane-image" id="pane-image" aria-labelledby="viewer-title">
+            <header class="pane-head">
+              <h2 id="viewer-title" data-i18n="whatWasRead">Okunan bölgeler</h2>
+              <div class="pager" id="pager" hidden>
+                <button class="tool" type="button" id="page-prev" data-i18n-attr="aria-label:prevPage" aria-label="Önceki sayfa">‹</button>
+                <span id="page-label"></span>
+                <button class="tool" type="button" id="page-next" data-i18n-attr="aria-label:nextPage" aria-label="Sonraki sayfa">›</button>
+              </div>
+              <div class="zoom">
+                <button class="tool" type="button" id="zoom-out" aria-label="−">−</button>
+                <button class="tool zoom-level" type="button" id="zoom-fit">100%</button>
+                <button class="tool" type="button" id="zoom-in" aria-label="+">+</button>
+              </div>
+            </header>
+            <div class="viewer" id="viewer">
+              <div class="viewer-stage" id="viewer-stage">
+                <img id="viewer-img" alt="">
+                <div class="boxes" id="boxes"></div>
+              </div>
+              <p class="viewer-note" id="viewer-note" hidden data-i18n="noImageInHistory">Geçmişteki kayıtlarda yalnızca metin saklanır.</p>
+            </div>
+            <footer class="legend">
+              <span><i class="sw sw-hi"></i><span data-i18n="confHigh">Emin</span></span>
+              <span><i class="sw sw-mid"></i><span data-i18n="confMid">Kısmen emin</span></span>
+              <span><i class="sw sw-lo"></i><span data-i18n="confLow">Kontrol et</span></span>
+              <output id="word-info" data-i18n="tapWord">Güven skorunu görmek için bir kelimeye tıkla.</output>
+            </footer>
+          </section>
+
+          <section class="pane pane-text" id="pane-text" aria-labelledby="text-title">
+            <header class="pane-head">
+              <h2 id="text-title" data-i18n="text">Metin</h2>
+              <button class="tool tool-label" type="button" id="reflow" aria-pressed="false" data-i18n="joinLines">Satırları birleştir</button>
+            </header>
+            <textarea id="text-out" spellcheck="false" data-i18n-attr="aria-label:text"></textarea>
+            <footer class="actions">
+              <button class="btn btn-primary" type="button" id="copy">
+                <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="1.5"/><path d="M16 8V5.5A1.5 1.5 0 0 0 14.5 4h-9A1.5 1.5 0 0 0 4 5.5v9A1.5 1.5 0 0 0 5.5 16H8"/></svg>
+                <span data-i18n="copy">Kopyala</span>
+              </button>
+              <button class="btn" type="button" id="download" data-i18n="saveTxt">.txt kaydet</button>
+              <button class="btn" type="button" id="share" hidden data-i18n="share">Paylaş</button>
+              <button class="btn btn-quiet" type="button" id="new-scan" data-i18n="newFile">Yeni dosya</button>
+            </footer>
+          </section>
+        </div>
+
+        <section class="steps-panel" id="steps-panel" aria-labelledby="steps-title">
+          <header class="pane-head">
+            <h2 id="steps-title" data-i18n="stepsTitle">Görüntüye uygulanan işlemler</h2>
+            <span class="muted" data-i18n="stepsHint">Sırasıyla. Büyütmek için tıkla.</span>
+          </header>
+          <ol class="steps" id="steps"></ol>
+        </section>
+      </section>
+    </main>
+  </div>
+
+  <footer class="statusbar" id="statusbar" aria-live="polite">
+    <span id="status-main" data-i18n="ready">Hazır</span>
+    <span class="status-items" id="status-items"></span>
+  </footer>
+
+  <dialog class="lightbox" id="lightbox">
+    <form method="dialog"><button class="tool lightbox-close" data-i18n-attr="aria-label:close" aria-label="Kapat">✕</button></form>
+    <img id="lightbox-img" alt="">
+    <p id="lightbox-cap"></p>
+  </dialog>
+
+
+  <div class="toast" id="toast" role="status" hidden></div>
+
+  <script src="/static/app.js" defer></script>
+</body>
+</html>
