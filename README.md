@@ -20,23 +20,40 @@ Most OCR demos work on clean scans. Real photos have shadows, glare, a tilted ph
 screen or a page held upside down. Litera puts the effort into **preprocessing** and shows every step,
 so you can see why the result is right (or why it is not).
 
-On 40 deliberately degraded test images, preprocessing raises character accuracy from **74.1 % to 98.9 %**:
+On 40 deliberately degraded test images, preprocessing raises character accuracy from **76.1 % to 98.9 %**:
 
 | Scenario | Tesseract alone | Litera |
 |---|---:|---:|
 | Clean | 98.7 % | 98.7 % |
-| Shadow across the page | 86.7 % | 99.3 % |
+| Shadow across the page | 88.0 % | 99.3 % |
 | Low light | 98.0 % | 98.0 % |
-| Tilted 7° | 36.8 % | 98.9 % |
+| Tilted 7° | 65.4 % | 98.9 % |
 | Sensor noise | 98.7 % | 98.7 % |
 | Blur | 99.5 % | 99.8 % |
 | Dark-mode screen | 99.0 % | 99.0 % |
-| Upside down | 9.9 % | 99.0 % |
+| Upside down | 0.0 % | 99.0 % |
 | Sideways | 98.8 % | 99.0 % |
 | Shadow + noise + tilt together | 14.7 % | 98.8 % |
 
 Four fonts per scenario, Turkish text with ç ğ ı ö ş ü. Reproduce with `python -m litera.bench.benchmark`.
-Real-photo results are added as the test set grows.
+
+With the language left on **automatic**, Litera works out the language by itself:
+
+| Text | Detected | Accuracy |
+|---|---|---:|
+| Turkish | Turkish + English | 100 % |
+| German | German | 96 % |
+| French | French | 100 % |
+| Spanish | Spanish | 98 % |
+| Polish | Polish | 100 % |
+| Russian, photographed sideways | Russian (turned 90°) | 100 % |
+| Arabic | Arabic | 98 % |
+| Hindi | Hindi | 100 % |
+| Chinese | Chinese (Simplified) | 95 % |
+| Japanese | Japanese | 100 % |
+| Korean | Korean | 100 % |
+
+These cases run in the test suite (`tests/test_languages.py`). Real-photo results are added as the test set grows.
 
 ## Features
 
@@ -111,9 +128,17 @@ upload ─► pages (image or PDF) ─► resize ─► page detection + perspec
 | Threshold | Gaussian adaptive ∪ Otsu, connected-component filter | Clean black text on white |
 | Recognition | Tesseract 5 LSTM on cleaned, binary and geometry-only images | Each candidate fails differently; the most confident wins |
 
-In automatic mode the detected script picks the model (`rus+ukr` for Cyrillic, `ara+fas` for Arabic,
-…). For Latin text, Turkish + English is read first and the Latin script model is tried as well, so
-German ß or French œ are not lost.
+In automatic mode:
+
+1. Tesseract OSD names the writing system; that script's languages read the page
+   (`rus+ukr` for Cyrillic, `ell` for Greek, …).
+2. When OSD cannot tell (Arabic and Devanagari often defeat it), the common writing systems are
+   probed on a small copy and the most confident one wins.
+3. Chinese and Japanese share characters, so both compete when either is detected.
+4. Latin text is read with Turkish + English first. Function words and letters in that first pass
+   (`die`, `und`, `ß`, `le`, `œ`, `ł`, …) shortlist the real language
+   ([`langid.py`](litera/core/langid.py)); its own model re-reads the page and the most confident
+   result is kept.
 
 ## Project layout
 
@@ -125,6 +150,7 @@ litera/
 │   ├── pipeline.py     end-to-end flow and candidate selection
 │   ├── documents.py    images and PDF pages
 │   ├── languages.py    language and script catalogue (EN / TR names)
+│   ├── langid.py       language guess for Latin-script text
 │   └── metrics.py      CER / WER
 ├── bench/              synthetic degradations and the benchmark
 └── server.py           Starlette app and REST API
