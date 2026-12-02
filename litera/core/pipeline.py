@@ -146,37 +146,46 @@ def _auto_language(candidates: dict[str, np.ndarray], pre: PreprocessResult | No
                 return best
 
     if script in (None, "Latin") and best.words:
-        best = _refine_latin(image, best, psm, tried)
+        best = _refine_latin(candidates, best, psm, tried)
     return best
 
 
-def _refine_latin(image: np.ndarray, first: OcrOutput, psm: int, tried: list[OcrOutput]) -> OcrOutput:
+def _refine_latin(candidates: dict[str, np.ndarray], first: OcrOutput, psm: int,
+                  tried: list[OcrOutput]) -> OcrOutput:
     """
     Re-read Latin text with the languages the first pass points to.
 
     Tesseract is often just as confident in a wrong reading ("Grolse") as in the
     right one ("Größe"), so confidence alone cannot pick the language. A guess
-    is accepted when its own output shows clear evidence of that language
-    (its function words and letters) and its OCR score stays close to the best.
+    is accepted when its own output shows clearer evidence of that language
+    (its function words and letters) than the first pass showed for Turkish /
+    English, and its OCR score stays close. Among accepted guesses the most
+    confident reading wins. The top guess is read on every candidate image,
+    because the best image for one model is not always the best for another.
     """
     current = first.lang.split("+")
     first_scores = latin_scores(first.text)
-    ranked = [lang for lang, _ in first_scores.most_common(3) if lang not in current]
+    ranked = [lang for lang, _ in first_scores.most_common(3) if lang not in current and is_installed(lang)]
     # The guess has to out-argue the languages already used: Turkish text is full
     # of ö and ü, which alone must not turn it into German.
-    best, best_evidence = first, max((first_scores.get(lang, 0.0) for lang in current), default=0.0)
-    for lang in ranked:
-        if not is_installed(lang):
-            continue
-        r = run_tesseract(image, lang=lang, psm=psm, variant=first.variant)
-        tried.append(r)
+    baseline = max((first_scores.get(lang, 0.0) for lang in current), default=0.0)
+    confirmed: list[OcrOutput] = []
+    better: list[OcrOutput] = []
+    for i, lang in enumerate(ranked):
+        images = candidates.items() if i == 0 else [(first.variant, candidates[first.variant])]
+        readings = [run_tesseract(im, lang=lang, psm=psm, variant=name) for name, im in images]
+        tried.extend(readings)
+        r = _best(readings)
         evidence = latin_scores(r.text).get(lang, 0.0)
-        confirmed = (evidence >= STRONG_GUESS and evidence > best_evidence + 0.5
-                     and r.score >= first.score * GUESS_TOLERANCE)
-        if confirmed or r.score > best.score * DEFAULT_MARGIN:
-            best, best_evidence = r, max(evidence, best_evidence)
+        if evidence >= STRONG_GUESS and evidence > baseline + 0.5 and r.score >= first.score * GUESS_TOLERANCE:
+            confirmed.append(r)
+        elif r.score > first.score * DEFAULT_MARGIN:
+            better.append(r)
+    if confirmed:
+        return _best(confirmed)
+    best = _best([first, *better])
     if "script/Latin" in installed_languages() and best is first:
-        best = _try_languages(image, ["script/Latin"], best, psm, tried, margin=DEFAULT_MARGIN)
+        best = _try_languages(candidates[first.variant], ["script/Latin"], best, psm, tried, margin=DEFAULT_MARGIN)
     return best
 
 
