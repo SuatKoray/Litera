@@ -4,16 +4,17 @@
 // process it started is gone. On the first run it installs the runtime into
 // <Litera folder>\runtime.
 //
-//   1. Ensure a single instance (a second launch just opens another window).
-//   2. Run scripts\setup.ps1 if the runtime is missing or out of date.
-//   3. Start the Python server hidden, on a free localhost port.
-//   4. Open Microsoft Edge (or Chrome) in app mode with a private profile kept
-//      in data\window, showing a splash page until the server answers.
-//   5. When the window closes, exit. A kill-on-close job object takes the
-//      server and the browser down with the launcher, even after a crash.
+//  1. Ensure a single instance (a second launch just opens another window).
+//  2. Run scripts\setup.ps1 if the runtime is missing or out of date.
+//  3. Start the Python server hidden, on a free localhost port.
+//  4. Open Microsoft Edge (or Chrome) in app mode with a private profile kept
+//     in data\window, showing a splash page until the server answers.
+//  5. When the window closes, exit. A kill-on-close job object takes the
+//     server and the browser down with the launcher, even after a crash.
 //
 // Build (from any OS):
-//   GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-H windowsgui -s -w" -o ../Litera.exe .
+//
+//	GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-H windowsgui -s -w" -o ../Litera.exe .
 package main
 
 import (
@@ -39,6 +40,8 @@ const (
 	appName       = "Litera"
 	serverTimeout = 90 * time.Second
 	quickExit     = 6 * time.Second // a browser that exits this fast handed the window to another process
+
+	restartExitCode = 3 // the server wants to be started again (see litera/server.py)
 )
 
 type app struct {
@@ -123,19 +126,38 @@ func main() {
 		openDefaultBrowser(appURL)
 	}
 
-	// Wait for the window to close (or the server to stop on its own).
-	select {
-	case err := <-serverDone:
-		log.Printf("server exited: %v", err)
-	case err := <-windowDone:
-		log.Printf("window process exited after %s: %v", time.Since(opened).Round(time.Millisecond), err)
-		if time.Since(opened) < quickExit {
+	// Wait for the window to close or the server to stop. A server that exits
+	// with restartExitCode asked to be started again (new settings, updated
+	// code); the window stays open and reconnects by itself.
+	for {
+		select {
+		case err := <-serverDone:
+			if exitCode(err) != restartExitCode {
+				log.Printf("server exited: %v", err)
+				goto done
+			}
+			log.Printf("server asked for a restart")
+			if !a.runtimeReady() {
+				if err := a.runSetup(); err != nil {
+					log.Printf("setup during restart failed: %v", err)
+				}
+			}
+			server, serverDone, err = a.startServer(port)
+			if err != nil {
+				fatal("Litera sunucusu yeniden başlatılamadı.\nAyrıntılar: data\\logs\\server.log\n\n"+
+					"The Litera server could not restart.", err)
+			}
+		case err := <-windowDone:
+			windowDone = nil
+			log.Printf("window process exited after %s: %v", time.Since(opened).Round(time.Millisecond), err)
+			if time.Since(opened) >= quickExit {
+				goto done
+			}
 			// The browser passed the window to an existing process; the page
 			// itself tells the server when it closes, so wait for the server.
-			err = <-serverDone
-			log.Printf("server exited: %v", err)
 		}
 	}
+done:
 	if server.Process != nil {
 		_ = server.Process.Kill()
 	}
@@ -294,6 +316,17 @@ func openDefaultBrowser(target string) {
 }
 
 // ---------------------------------------------------------------- helpers ---
+
+func exitCode(err error) int {
+	if err == nil {
+		return 0
+	}
+	var exitErr *exec.ExitError
+	if errors.As(err, &exitErr) {
+		return exitErr.ExitCode()
+	}
+	return -1
+}
 
 func healthy(port int) bool {
 	client := http.Client{Timeout: 2 * time.Second}
