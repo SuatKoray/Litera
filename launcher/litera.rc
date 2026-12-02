@@ -1,0 +1,38 @@
+// Windows resources for Litera.exe: icon, manifest and version information.
+// Rebuild the .syso after changing this file or the icon:
+//   llvm-windres --target=pe-x86-64 -O coff -i litera.rc -o rsrc_windows_amd64.syso
+// (or x86_64-w64-mingw32-windres with the same arguments)
+
+#define RT_MANIFEST 24
+
+1 ICON "litera.ico"
+1 RT_MANIFEST "litera.manifest"
+
+1 VERSIONINFO
+FILEVERSION     1,0,0,0
+PRODUCTVERSION  1,0,0,0
+FILEFLAGSMASK   0x3fL
+FILEFLAGS       0x0L
+FILEOS          0x40004L
+FILETYPE        0x1L
+FILESUBTYPE     0x0L
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "CompanyName",      "Suat Koray Olmez"
+            VALUE "FileDescription",  "Litera - photo to text in 100+ languages"
+            VALUE "FileVersion",      "1.0.0"
+            VALUE "InternalName",     "Litera"
+            VALUE "LegalCopyright",   "Copyright (c) 2026 Suat Koray Olmez, Abdulsamet Kucuk, Oguzhan Okumus. MIT License."
+            VALUE "OriginalFilename", "Litera.exe"
+            VALUE "ProductName",      "Litera"
+            VALUE "ProductVersion",   "1.0.0"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END
