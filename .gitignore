@@ -6,9 +6,9 @@ venv/
 .pytest_cache/
 
 # Litera runtime (downloaded by Litera.exe on first run) and user data
-runtime/
-data/
-results/
+/runtime/
+/data/
+/results/
 
 # Build output (published on the Releases page)
 /Litera.exe

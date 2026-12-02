@@ -1,0 +1,142 @@
+"""
+Restoring Turkish letters (ç ğ ı ö ş ü) in text read without them.
+
+The neural recogniser reads handwriting very well but writes "Yarin" for
+"Yarın" and "slaytlari" for "slaytları": its alphabet lacks some Turkish
+letters. This module puts them back using two pieces of Turkish knowledge:
+
+1. A word list of ~220,000 Turkish word forms, extracted from Tesseract's own
+   Turkish model (`tur.traineddata`, lstm-word-dawg). If a word is not in the
+   list but exactly one Turkish spelling of it is, that spelling is used.
+2. Vowel harmony. Turkish suffixes follow the last vowel of the stem: after a
+   back vowel (a ı o u) the suffix vowel is back (ı, u), after a front vowel
+   (e i ö ü) it is front (i, ü). For unknown forms the longest known stem is
+   found and the suffix vowels are corrected to agree with it.
+
+Words that already are valid Turkish, and ambiguous cases (kas / kaş), are
+left unchanged.
+"""
+
+from __future__ import annotations
+
+import functools
+import gzip
+import pathlib
+import re
+
+DATA = pathlib.Path(__file__).resolve().parent.parent / "data" / "tr_words.txt.gz"
+
+_FOLD = str.maketrans("çğıöşüâîû", "cgiosuaiu")
+_WORD = re.compile(r"[A-Za-zÇĞİÖŞÜçğıöşüÂÎÛâîû]+")
+BACK, FRONT = set("aıou"), set("eiöü")
+MIN_STEM = 3
+
+
+def fold(word: str) -> str:
+    return word.translate(_FOLD)
+
+
+def lower_tr(word: str) -> str:
+    return word.replace("I", "ı").replace("İ", "i").lower()
+
+
+def upper_tr(word: str) -> str:
+    return word.replace("i", "İ").replace("ı", "I").upper()
+
+
+@functools.lru_cache(maxsize=1)
+def _lexicon() -> tuple[frozenset[str], dict[str, str]]:
+    """(all words, folded form -> the single Turkish spelling, when unambiguous)."""
+    try:
+        with gzip.open(DATA, "rt", encoding="utf-8") as f:
+            words = frozenset(f.read().split())
+    except OSError:
+        return frozenset(), {}
+    # folded form -> its spelling with Turkish letters, when there is exactly one
+    # (the unaccented spelling itself is often in the list too and is ignored).
+    spellings: dict[str, str | None] = {}
+    for w in words:
+        key = fold(w)
+        if key == w:
+            continue
+        spellings[key] = w if key not in spellings else None
+    unique = {k: v for k, v in spellings.items() if v is not None}
+    return words, unique
+
+
+def available() -> bool:
+    return bool(_lexicon()[0])
+
+
+def _harmonize(stem: str, suffix: str) -> str:
+    """Correct i/ı and u/ü in a suffix so they agree with the vowels before them."""
+    out = []
+    last = next((ch for ch in reversed(stem) if ch in BACK | FRONT), None)
+    for ch in suffix:
+        if ch in "iı" and last is not None:
+            ch = "ı" if last in BACK else "i"
+        elif ch in "uü" and last is not None:
+            ch = "u" if last in BACK else "ü"
+        if ch in BACK | FRONT:
+            last = ch
+        out.append(ch)
+    return "".join(out)
+
+
+def _disharmony(word: str) -> int:
+    """Number of back/front vowel switches. Native words have none; "yarin" has one."""
+    vowels = [ch for ch in word if ch in BACK | FRONT]
+    return sum((a in BACK) != (b in BACK) for a, b in zip(vowels, vowels[1:]))
+
+
+# Frequent words whose unaccented spelling also appears in the word list (it
+# was built from web text, which is full of them). Their Turkish spelling wins.
+PREFER = {fold(w): w for w in """
+    için çok şey şeyi şeyler şu şunu şimdi şöyle böyle işte iş işler işleme değil değiliz çünkü
+    artık sıra şarj şehir kişi kişiler başka başladı aşk şekil şekilde düşün düşünce
+    güzel gün günü bugün yarın dün hiç hiçbir niçin neşe kış yaş yaşam doğru doğal
+    ağaç öğrenci öğretmen ödev sınav sınıf soru sorun okul kitap yazı yazılı ışık karşı
+    teşekkür lütfen hoşça hoş geldiniz görüşürüz merhaba sevgi şarkı müzik çalış çalışma
+    """.split()}
+
+
+def restore_word(word: str) -> str:
+    """Turkish spelling of one word, or the word unchanged."""
+    words, unique = _lexicon()
+    if not words or len(word) < 2:
+        return word
+    low = lower_tr(word)
+    key = fold(low)
+    restored = PREFER.get(key) if key in PREFER and PREFER[key] != low else None
+    if restored is None and low in words:
+        # The word list also contains common unaccented spellings ("yarin").
+        # Switch only when the Turkish spelling is unambiguous and follows vowel
+        # harmony better; real pairs such as kas / kaş stay as written.
+        variant = unique.get(key)
+        if not (variant and variant != low and _disharmony(variant) < _disharmony(low)):
+            return word
+        restored = variant
+    if restored is None:
+        restored = unique.get(key)
+    if restored is None:
+        # Longest known stem, then vowel harmony for the rest.
+        for cut in range(len(key) - 1, MIN_STEM - 1, -1):
+            stem = unique.get(key[:cut]) if key[:cut] not in words else key[:cut]
+            if stem is not None:
+                restored = stem + _harmonize(stem, low[cut:])
+                break
+    if restored is None or restored == low:
+        return word
+    # Keep the original capitalisation.
+    if word.isupper():
+        return upper_tr(restored)
+    if word[0].isupper():
+        return upper_tr(restored[0]) + restored[1:]
+    return restored
+
+
+def restore(text: str) -> str:
+    """Restore Turkish letters in every word of `text`, keeping everything else."""
+    if not available():
+        return text
+    return _WORD.sub(lambda m: restore_word(m.group(0)), text)
