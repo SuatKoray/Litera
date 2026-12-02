@@ -12,6 +12,7 @@ all three and keeping the most confident result is more robust than any one.
 from __future__ import annotations
 
 import base64
+import re
 import time
 from dataclasses import dataclass
 
@@ -19,13 +20,23 @@ import cv2
 import numpy as np
 
 from .documents import load_pages
-from .engines import (OcrOutput, detect_orientation, is_installed, lang_for_script,
-                      run_tesseract, usable_lang)
+from .engines import (OcrOutput, detect_orientation, installed_languages, is_installed,
+                      lang_for_script, run_tesseract, usable_lang)
+from .langid import latin_scores
 from .languages import DEFAULT_LANG, display_name
 from .preprocess import PreprocessResult, load_image, normalize_size, preprocess
 
 AUTO = "auto"
-LATIN_MARGIN = 1.02  # the Latin script model must beat the language model by 2% to win
+DEFAULT_MARGIN = 1.02    # another model must beat Turkish+English by 2% to replace it
+UNSURE_CONF = 70.0       # below this, OSD's "no script" verdict is double-checked
+STRONG_GUESS = 1.5       # language-ID evidence at which the guessed model is trusted
+GUESS_TOLERANCE = 0.95   # ...as long as its OCR score is within 5% of the best
+LAYOUT_RETRY_CONF = 88.0 # automatic layout under this confidence: also try "single block"
+CJK_SCRIPTS = {"Han", "Japanese", "Katakana", "Hiragana"}
+CJK_LANGS = ["jpn", "chi_sim", "chi_tra"]
+# Writing systems tried when OSD cannot tell (too little text, connected scripts).
+PROBE_SCRIPTS = ["Arabic", "Devanagari", "Cyrillic", "Han", "Japanese", "Hangul", "Greek",
+                 "Hebrew", "Thai", "Bengali", "Tamil", "Georgian", "Armenian", "Ethiopic"]
 
 
 @dataclass
@@ -69,15 +80,113 @@ def draw_boxes(base: np.ndarray, result: OcrOutput) -> np.ndarray:
     return cv2.addWeighted(overlay, 0.18, canvas, 0.82, 0)
 
 
-def _choose_lang(requested: str, pre: PreprocessResult | None) -> tuple[str, bool]:
-    """Return (language spec, was it auto-detected)."""
-    if requested != AUTO:
-        return usable_lang(requested), False
-    if pre is not None and pre.script:
-        lang = lang_for_script(pre.script)
-        if lang:
-            return lang, True
-    return usable_lang(DEFAULT_LANG), True
+def _best(results: list[OcrOutput]) -> OcrOutput:
+    return max(results, key=lambda r: r.score)
+
+
+def _downscale(img: np.ndarray, max_side: int = 1200) -> np.ndarray:
+    scale = max_side / max(img.shape[:2])
+    return cv2.resize(img, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA) if scale < 1 else img
+
+
+def _try_languages(image: np.ndarray, langs: list[str], current: OcrOutput, psm: int,
+                   tried: list[OcrOutput], margin: float = 1.0) -> OcrOutput:
+    """Re-read one image with other models; keep whichever is most confident."""
+    best = current
+    for lang in dict.fromkeys(langs):
+        if lang == current.lang or not is_installed(lang):
+            continue
+        r = run_tesseract(image, lang=lang, psm=psm, variant=current.variant)
+        tried.append(r)
+        if r.score > best.score * (margin if best is current else 1.0):
+            best = r
+    return best
+
+
+def _auto_language(candidates: dict[str, np.ndarray], pre: PreprocessResult | None, psm: int,
+                   tried: list[OcrOutput]) -> OcrOutput:
+    """
+    Automatic language choice:
+      1. OSD named a script -> read with that script's languages.
+      2. Han / Japanese     -> Japanese and both Chinese models compete.
+      3. No script, or weak -> probe the common writing systems on a small copy.
+      4. Latin              -> guess the language from the first pass, re-read
+                               with the top guesses, keep the most confident.
+    """
+    script = pre.script if pre is not None else None
+    first_lang = (lang_for_script(script) if script else None) or usable_lang(DEFAULT_LANG)
+    results = [run_tesseract(im, lang=first_lang, psm=psm, variant=name) for name, im in candidates.items()]
+    tried.extend(results)
+    best = _best(results)
+    image = candidates[best.variant]
+
+    if script in CJK_SCRIPTS:
+        return _try_languages(image, CJK_LANGS, best, psm, tried)
+
+    if script is None and (best.mean_conf < UNSURE_CONF or len(best.words) < 3):
+        small = _downscale(image)
+        probes = []
+        for name in PROBE_SCRIPTS:
+            lang = lang_for_script(name)
+            if lang:
+                r = run_tesseract(small, lang=lang, psm=psm, variant=best.variant)
+                tried.append(r)
+                probes.append(r)
+        if probes:
+            winner = _best(probes)
+            baseline = run_tesseract(small, lang=best.lang, psm=psm, variant=best.variant)
+            if winner.score > baseline.score * 1.1:
+                best = _best([best, run_tesseract(image, lang=winner.lang, psm=psm, variant=best.variant)])
+                tried.append(best)
+                if best.lang in CJK_LANGS:
+                    return _try_languages(image, CJK_LANGS, best, psm, tried)
+                return best
+
+    if script in (None, "Latin") and best.words:
+        scores = latin_scores(best.text)
+        ranked = [lang for lang, _ in scores.most_common(3)]
+        current = best.lang.split("+")
+        # A language with clear evidence (its function words, its letters) is trusted
+        # even when Tesseract is slightly less confident with it: a dictionary-less
+        # first pass often reads "Größe" as "Grolse" with high confidence.
+        top = ranked[0] if ranked else None
+        if top and top not in current and scores[top] >= STRONG_GUESS and is_installed(top):
+            r = run_tesseract(image, lang=top, psm=psm, variant=best.variant)
+            tried.append(r)
+            if r.score >= best.score * GUESS_TOLERANCE:
+                best = r
+        shortlist = [g for g in ranked if g not in best.lang.split("+") and g not in current]
+        if "script/Latin" in installed_languages():
+            shortlist.append("script/Latin")
+        best = _try_languages(image, shortlist, best, psm, tried, margin=DEFAULT_MARGIN)
+    return best
+
+
+def _refine_layout(candidates: dict[str, np.ndarray], best: OcrOutput, psm: int,
+                   tried: list[OcrOutput]) -> OcrOutput:
+    """Automatic layout sometimes splits short texts oddly; compare with a single block."""
+    if psm != 3 or not best.words or best.mean_conf >= LAYOUT_RETRY_CONF:
+        return best
+    r = run_tesseract(candidates[best.variant], lang=best.lang, psm=6, variant=best.variant)
+    tried.append(r)
+    return r if r.score > best.score * 1.03 else best
+
+
+_HANGUL_SYLLABLES = re.compile(r"(?<![\uac00-\ud7a3])[\uac00-\ud7a3](?: [\uac00-\ud7a3](?![\uac00-\ud7a3])){2,}")
+_CJK_GAP = re.compile(r"(?<=[\u3040-\u30ff\u3400-\u9fff\uff00-\uffef]) +(?=[\u3040-\u30ff\u3400-\u9fff\uff00-\uffef])")
+
+
+def _tidy(text: str, lang: str) -> str:
+    """Language-specific clean-up of Tesseract output."""
+    if any(code in lang for code in ("jpn", "chi_", "HanS", "HanT", "Japanese")):
+        text = _CJK_GAP.sub("", text)  # Chinese and Japanese do not separate words with spaces
+    if "kor" in lang or "Hangul" in lang:
+        # Tesseract splits Korean words into single syllables ("프 로 그 램");
+        # runs of three or more lone syllables are joined back into a word.
+        text = _HANGUL_SYLLABLES.sub(lambda m: m.group(0).replace(" ", ""), text)
+    if "ell" in lang or "Greek" in lang:
+        text = text.replace("\u00b5", "\u03bc")  # micro sign -> Greek mu
+    return text
 
 
 def read_page(img: np.ndarray, opts: OcrOptions) -> dict:
@@ -92,19 +201,16 @@ def read_page(img: np.ndarray, opts: OcrOptions) -> dict:
         candidates = {"raw": cv2.cvtColor(normalize_size(img), cv2.COLOR_BGR2GRAY)}
     t_pre = time.perf_counter()
 
-    lang, auto = _choose_lang(opts.lang, pre)
-    results = [run_tesseract(im, lang=lang, psm=opts.psm, variant=name) for name, im in candidates.items()]
-    best = max(results, key=lambda r: r.score)
-
-    # Auto mode on Latin text: Turkish+English dictionaries miss letters such as
-    # German ß or French œ. The Latin script model knows every Latin-alphabet
-    # language, so it is tried too; Turkish+English keeps ties.
-    if auto and lang != "script/Latin" and (pre is None or pre.script in (None, "Latin")) \
-            and is_installed("script/Latin"):
-        alt = run_tesseract(candidates[best.variant], lang="script/Latin", psm=opts.psm, variant=best.variant)
-        results.append(alt)
-        if alt.score > best.score * LATIN_MARGIN:
-            best = alt
+    auto = opts.lang == AUTO
+    results: list[OcrOutput] = []
+    if auto:
+        best = _auto_language(candidates, pre, opts.psm, results)
+        best = _refine_layout(candidates, best, opts.psm, results)
+    else:
+        lang = usable_lang(opts.lang)
+        results = [run_tesseract(im, lang=lang, psm=opts.psm, variant=name) for name, im in candidates.items()]
+        best = _refine_layout(candidates, _best(results), opts.psm, results)
+    best.text = _tidy(best.text, best.lang)
     t_ocr = time.perf_counter()
 
     page = {

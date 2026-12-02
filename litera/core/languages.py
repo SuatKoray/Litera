@@ -186,7 +186,7 @@ OSD_SCRIPT_TO_LANG: dict[str, list[str]] = {
     "Arabic": ["ara+fas", "script/Arabic", "ara"],
     "Greek": ["ell", "script/Greek"],
     "Hebrew": ["heb", "script/Hebrew"],
-    "Han": ["chi_sim+chi_tra", "script/HanS", "chi_sim"],
+    "Han": ["chi_sim", "script/HanS", "chi_tra"],
     "Japanese": ["jpn", "script/Japanese"],
     "Katakana": ["jpn", "script/Japanese"],
     "Hiragana": ["jpn", "script/Japanese"],
