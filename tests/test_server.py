@@ -1,0 +1,112 @@
+"""HTTP API tests against a real Uvicorn server on a free port."""
+
+import json
+import socket
+import threading
+import time
+import urllib.error
+import urllib.request
+import uuid
+
+import cv2
+import pytest
+import uvicorn
+
+from litera.bench.synth import SAMPLE_TEXT, render_text
+from litera.core.engines import tesseract_info
+from litera.core.metrics import accuracy
+from litera.server import app, lifetime
+
+
+def _free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+@pytest.fixture(scope="module")
+def base_url():
+    port = _free_port()
+    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="error"))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    for _ in range(100):
+        if server.started:
+            break
+        time.sleep(0.05)
+    yield f"http://127.0.0.1:{port}"
+    server.should_exit = True
+    thread.join(timeout=5)
+
+
+def _get(url):
+    with urllib.request.urlopen(url, timeout=30) as r:
+        return r.status, json.loads(r.read())
+
+
+def _post_file(url, data: bytes, filename: str, fields: dict | None = None):
+    boundary = uuid.uuid4().hex
+    body = b""
+    for k, v in (fields or {}).items():
+        body += f'--{boundary}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode()
+    body += (f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="{filename}"\r\n'
+             f"Content-Type: application/octet-stream\r\n\r\n").encode() + data + f"\r\n--{boundary}--\r\n".encode()
+    req = urllib.request.Request(url, data=body, method="POST",
+                                 headers={"Content-Type": f"multipart/form-data; boundary={boundary}"})
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            return r.status, json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        return e.code, json.loads(e.read())
+
+
+def test_index_and_static(base_url):
+    with urllib.request.urlopen(base_url + "/", timeout=10) as r:
+        assert r.status == 200 and b"Litera" in r.read()
+    with urllib.request.urlopen(base_url + "/static/app.js", timeout=10) as r:
+        assert r.status == 200
+
+
+def test_languages(base_url):
+    status, data = _get(base_url + "/api/languages")
+    assert status == 200
+    codes = {i["code"] for i in data["items"]}
+    if tesseract_info()["available"]:
+        assert "eng" in codes and data["count"] == len(data["items"])
+        assert all(i["tr"] and i["en"] for i in data["items"])
+
+
+def test_rejects_non_images(base_url):
+    status, data = _post_file(base_url + "/api/ocr", b"hello world", "note.txt")
+    assert status == 415
+    assert data["error"]["code"] == "unsupported_image" and data["error"]["tr"] and data["error"]["en"]
+
+
+def test_rejects_unknown_language(base_url):
+    ok, png = cv2.imencode(".png", render_text("abc"))
+    status, data = _post_file(base_url + "/api/ocr", png.tobytes(), "a.png", {"lang": "klingon"})
+    assert status == 400 and data["error"]["code"] == "bad_language"
+
+
+@pytest.mark.skipif(not tesseract_info()["available"], reason="Tesseract is not installed")
+def test_ocr_roundtrip(base_url):
+    ok, png = cv2.imencode(".png", render_text(SAMPLE_TEXT))
+    status, data = _post_file(base_url + "/api/ocr", png.tobytes(), "sample.png")
+    assert status == 200
+    assert data["page_count"] == 1 and accuracy(SAMPLE_TEXT, data["text"]) > 95
+    assert data["pages"][0]["steps"][0]["key"] == "original"
+
+
+def test_lifetime_shutdown_logic():
+    class FakeServer:
+        should_exit = False
+
+    lifetime.managed, lifetime.server = True, FakeServer()
+    lifetime.pages.clear()
+    lifetime.opened("a")
+    lifetime.closed("a")
+    lifetime.opened("b")  # a reload: new page opens right after the old one closed
+    assert lifetime.pages == {"b"} and lifetime.empty_since is None
+    lifetime.closed("b")
+    assert lifetime.empty_since is not None
+    lifetime.managed, lifetime.server = False, None
