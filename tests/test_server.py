@@ -110,3 +110,30 @@ def test_lifetime_shutdown_logic():
     lifetime.closed("b")
     assert lifetime.empty_since is not None
     lifetime.managed, lifetime.server = False, None
+
+
+def test_samples_listed_and_served(base_url):
+    status, data = _get(base_url + "/api/samples")
+    assert status == 200 and data["items"]
+    url = base_url + urllib.request.quote(data["items"][0]["url"])
+    with urllib.request.urlopen(url, timeout=10) as r:
+        assert r.status == 200 and len(r.read()) > 1000
+
+
+def test_network_info(base_url):
+    status, data = _get(base_url + "/api/network")
+    assert status == 200 and data["lan"] is False and data["url"] is None
+
+
+@pytest.mark.skipif(not tesseract_info()["available"], reason="Tesseract is not installed")
+def test_live_endpoint(base_url):
+    ok, jpg = cv2.imencode(".jpg", render_text(SAMPLE_TEXT))
+    status, data = _post_file(base_url + "/api/live", jpg.tobytes(), "frame.jpg", {"engine": "classic"})
+    assert status == 200 and data["word_count"] > 10
+    assert {"text", "words", "image_size", "engine"} <= data.keys()
+
+
+def test_bad_engine_rejected(base_url):
+    ok, png = cv2.imencode(".png", render_text("abc"))
+    status, data = _post_file(base_url + "/api/ocr", png.tobytes(), "a.png", {"engine": "magic"})
+    assert status == 400 and data["error"]["code"] == "bad_engine"

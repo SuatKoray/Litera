@@ -203,3 +203,33 @@ def test_pdf_end_to_end():
         pytest.skip("no PDF renderer available")
     assert doc["page_count"] == 2
     assert "Sayfa 1" in doc["text"] and "Sayfa 2" in doc["text"]
+
+
+# --- Coloured ink ----------------------------------------------------------- #
+def test_contrast_gray_keeps_light_coloured_ink():
+    img = np.full((200, 600, 3), 255, np.uint8)
+    cv2.putText(img, "yellow ink", (20, 120), cv2.FONT_HERSHEY_SIMPLEX, 2, (0, 230, 255), 6)  # BGR yellow
+    lum, smart = pp.to_gray(img), pp.to_gray_contrast(img)
+    ink = img[..., 0] < 128
+    assert (255 - smart[ink].mean()) > 3 * (255 - lum[ink].mean())
+
+
+def test_contrast_gray_keeps_coloured_paper_light():
+    img = np.full((200, 600, 3), (0, 220, 255), np.uint8)  # yellow paper
+    cv2.putText(img, "black ink", (20, 120), cv2.FONT_HERSHEY_SIMPLEX, 2, (0, 0, 0), 6)
+    smart = pp.to_gray_contrast(img)
+    paper = img[..., 1] > 100
+    assert smart[paper].mean() > 150  # the paper must not turn dark
+
+
+@needs_tesseract
+def test_live_mode_keeps_frame_coordinates(base):
+    from litera.core.pipeline import read_live
+
+    frame = cv2.copyMakeBorder(base, 80, 80, 120, 120, cv2.BORDER_CONSTANT, value=(40, 40, 40))
+    out = read_live(frame, OcrOptions(engine="classic", live=True))
+    assert out["word_count"] > 10 and accuracy(SAMPLE_TEXT, out["text"]) > 80
+    h, w = frame.shape[:2]
+    scale = out["image_size"]["width"] / w
+    first = out["words"][0]
+    assert abs(first["x"] / scale - (120 + 60)) < 40  # box sits on the text inside the border
