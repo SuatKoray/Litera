@@ -151,6 +151,40 @@ def to_gray(img: np.ndarray) -> np.ndarray:
     return cv2.cvtColor(img, cv2.COLOR_BGR2GRAY) if img.ndim == 3 else img
 
 
+def _ink_contrast(gray: np.ndarray) -> float:
+    """
+    How clearly ink stands out from the background: the brightness difference
+    between Otsu's two classes, weighted by how cleanly they separate.
+    """
+    small = cv2.resize(gray, (320, 320), interpolation=cv2.INTER_AREA) if max(gray.shape[:2]) > 320 else gray
+    t, mask = cv2.threshold(small, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+    dark, light = small[mask == 0], small[mask == 255]
+    if dark.size == 0 or light.size == 0:
+        return 0.0
+    var_total = float(small.var())
+    if var_total < 1e-6:
+        return 0.0
+    w0, w1 = dark.size / small.size, light.size / small.size
+    separability = w0 * w1 * (float(light.mean()) - float(dark.mean())) ** 2 / var_total
+    return separability * (float(light.mean()) - float(dark.mean()))
+
+
+def to_gray_contrast(img: np.ndarray) -> np.ndarray:
+    """
+    Colour to gray that keeps coloured ink readable.
+
+    Standard luminance turns light ink (yellow, light blue, pink) into nearly
+    the same gray as white paper. The darkest channel keeps any coloured ink
+    dark, but it also darkens coloured paper. Both are computed and the one in
+    which ink stands out most clearly from the background is used.
+    """
+    if img.ndim == 2:
+        return img
+    luminance = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+    darkest = img.min(axis=2)
+    return darkest if _ink_contrast(darkest) > _ink_contrast(luminance) * 1.15 else luminance
+
+
 def is_dark_background(gray: np.ndarray) -> bool:
     """Light text on a dark background (dark-mode screens, blackboards)?"""
     border = np.concatenate([gray[:10].ravel(), gray[-10:].ravel(), gray[:, :10].ravel(), gray[:, -10:].ravel()])
@@ -288,6 +322,7 @@ def preprocess(
     detect_document: bool = True,
     do_denoise: bool = True,
     orientation: OrientationDetector | None = None,
+    deskew: bool = True,
 ) -> PreprocessResult:
     """
     Run the full pipeline and record every step.
@@ -315,7 +350,7 @@ def preprocess(
             record("document", img, t)
 
     t = time.perf_counter()
-    gray = to_gray(img)
+    gray = to_gray_contrast(img)
     inverted = is_dark_background(gray)
     if inverted:
         gray = 255 - gray
@@ -350,7 +385,7 @@ def preprocess(
 
     t = time.perf_counter()
     binary = binarize(gray)
-    angle = estimate_skew(binary)
+    angle = estimate_skew(binary) if deskew else 0.0
     if abs(angle) >= 0.1:
         gray = rotate(gray, angle)
         light = rotate(light, angle)
