@@ -70,3 +70,26 @@ def test_tidy_joins_cjk_and_hangul():
     assert _tidy("图 像 处 理", "chi_sim") == "图像处理"
     assert _tidy("프 로 그 램 입니다", "kor") == "프로그램 입니다"
     assert _tidy("Latin text stays", "eng") == "Latin text stays"
+
+
+def test_turkish_letters_restored():
+    from litera.core import turkish
+
+    if not turkish.available():
+        pytest.skip("word list missing")
+    assert turkish.restore("Yarin sabah dokuzda sunum var, slaytlari ve demoyu unutmayin.") == \
+        "Yarın sabah dokuzda sunum var, slaytları ve demoyu unutmayın."
+    assert turkish.restore("Litera her seyi okuyor, telefonu sarj et") == "Litera her şeyi okuyor, telefonu şarj et"
+    assert turkish.restore("kalite kas Ali") == "kalite kas Ali"  # valid words stay
+
+
+def test_turkish_restore_only_for_turkish_text():
+    from litera.core.engines import OcrOutput, Word
+    from litera.core.pipeline import _turkish_letters
+
+    english = "The quick brown fox jumps over the lazy dog"
+    out = OcrOutput("neural", "x", "neural/tr", english, [Word(english, 95, 0, 0, 10, 10, "n.1.1")], 95)
+    assert _turkish_letters(out, None).text == english
+    turkish_text = "Yarin sabah sunum var ve slaytlari unutmayin"
+    out = OcrOutput("neural", "x", "neural/tr", turkish_text, [Word(turkish_text, 95, 0, 0, 10, 10, "n.1.1")], 95)
+    assert "Yarın" in _turkish_letters(out, None).text

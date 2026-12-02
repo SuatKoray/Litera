@@ -156,6 +156,12 @@ try {
             } else { throw }
         }
     } else { Write-Note "Zaten var / already present ($have)" }
+    # A few models in the archive are symbolic links (frk -> deu_latf). Windows
+    # extracts them as tiny text files naming the target; replace them with a copy.
+    Get-ChildItem -Path $Tessdata -Recurse -Filter *.traineddata | Where-Object { $_.Length -lt 1024 } | ForEach-Object {
+        $target = Join-Path $_.DirectoryName ((Get-Content -Raw $_.FullName).Trim())
+        if (Test-Path $target) { Copy-Item -Force $target $_.FullName; Write-Note "link: $($_.Name) -> $(Split-Path -Leaf $target)" }
+    }
     # Output formats (tsv, hocr, ...) used by Litera live in tessdata\configs.
     if (-not (Test-Path (Join-Path $Tessdata 'configs\tsv'))) {
         $cfg = Join-Path $TessDir 'tessdata\configs'

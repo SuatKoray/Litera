@@ -107,8 +107,10 @@ def installed_languages() -> tuple[str, ...]:
     configure_tesseract()
     data = tessdata_dir()
     if data is not None:
-        langs = [p.stem for p in data.glob("*.traineddata")]
-        langs += [f"script/{p.stem}" for p in (data / "script").glob("*.traineddata")]
+        # Files of a few bytes are unresolved symlinks from the language archive.
+        real = lambda p: p.stat().st_size > 1024  # noqa: E731
+        langs = [p.stem for p in data.glob("*.traineddata") if real(p)]
+        langs += [f"script/{p.stem}" for p in (data / "script").glob("*.traineddata") if real(p)]
     else:
         try:
             langs = pytesseract.get_languages(config="")

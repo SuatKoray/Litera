@@ -26,10 +26,26 @@ from .engines import OcrOutput, Word
 
 log = logging.getLogger("litera.neural")
 
+# Tesseract language code -> recognition language of the neural model.
+# PP-OCRv6 has one multilingual recogniser that is told which language to
+# decode; older generations have one model per alphabet ("latin", "cyrillic").
+TESS_TO_NEURAL: dict[str, str] = {
+    "tur": "tr", "eng": "en", "deu": "de", "fra": "fr", "spa": "es", "por": "pt", "ita": "it", "nld": "nl",
+    "pol": "pl", "ces": "cs", "slk": "sk", "ron": "ro", "hun": "hu", "swe": "sv", "dan": "da", "nor": "no",
+    "fin": "fi", "ind": "id", "vie": "vi", "aze": "az", "cat": "ca", "hrv": "hr", "lat": "la", "uzb": "uz",
+    "est": "et", "lav": "lv", "lit": "lt", "sqi": "sq", "slv": "sl", "msa": "ms", "bos": "bs", "isl": "is",
+    "gle": "ga", "cym": "cy", "eus": "eu", "glg": "gl", "mlt": "mt", "swa": "sw", "fil": "tl",
+    "chi_sim": "ch", "chi_tra": "chinese_cht", "jpn": "japan", "kor": "korean",
+    "rus": "ru", "ukr": "uk", "bel": "be", "bul": "bg", "srp": "rs_cyrillic", "ara": "ar", "fas": "fa",
+    "hin": "hi", "mar": "mr", "nep": "ne", "tha": "th", "ell": "el", "tam": "ta", "tel": "te", "kan": "ka",
+}
+
+DEFAULT_LATIN = "tr"  # Turkish covers ç ğ ı ö ş ü plus every basic Latin letter
+
 # Writing system (as reported by OSD) -> RapidOCR recognition model names to try.
 SCRIPT_MODELS: dict[str | None, list[str]] = {
-    None: ["latin", "ch"],
-    "Latin": ["latin", "en", "ch"],
+    None: [DEFAULT_LATIN, "latin", "ch"],
+    "Latin": [DEFAULT_LATIN, "latin", "en", "ch"],
     "Cyrillic": ["cyrillic", "eslav", "ru"],
     "Arabic": ["arabic", "ar"],
     "Devanagari": ["devanagari", "hi"],
@@ -46,6 +62,10 @@ SCRIPT_MODELS: dict[str | None, list[str]] = {
     "Kannada": ["ka", "kannada"],
     "Georgian": ["georgian"],
 }
+
+# Newest first. Some languages only exist in older model generations.
+DEFAULT_VERSIONS = ("PPOCRV6", "PPOCRV5", "PPOCRV4")
+PREFERRED_VERSIONS: dict[str, tuple[str, ...]] = {}
 
 _lock = threading.Lock()
 
@@ -72,8 +92,8 @@ def available() -> bool:
     return _module() is not None
 
 
-@functools.lru_cache(maxsize=16)
-def _engine(model: str):
+@functools.lru_cache(maxsize=32)
+def _engine(model: str, version_name: str | None = None, size: str | None = None):
     """Build (and cache) a RapidOCR engine for one recognition model, newest version first."""
     mod = _module()
     if mod is None:
@@ -81,26 +101,28 @@ def _engine(model: str):
     RapidOCR = mod.RapidOCR
     LangRec = getattr(mod, "LangRec", None)
     OCRVersion = getattr(mod, "OCRVersion", None)
-    lang = None
+    ModelType = getattr(mod, "ModelType", None)
+    # Older model families are named by the LangRec enum ("latin", "cyrillic");
+    # PP-OCRv6's multilingual recogniser takes plain language codes ("tr", "de").
+    lang = model
     if LangRec is not None:
-        lang = next((m for m in LangRec if str(getattr(m, "value", m)).lower() == model), None)
-        if lang is None:
-            lang = getattr(LangRec, model.upper(), None)
-    if model not in ("ch", "en") and lang is None:
-        return None  # this RapidOCR build has no such model
+        lang = next((m for m in LangRec if str(getattr(m, "value", m)).lower() == model), model)
+    probe = np.full((64, 320, 3), 255, np.uint8)
+    cv2.putText(probe, "Test 123", (12, 46), cv2.FONT_HERSHEY_SIMPLEX, 1.3, (0, 0, 0), 3)
 
     versions = []
     if OCRVersion is not None:
-        for name in ("PPOCRV6", "PPOCRV5", "PPOCRV4"):
+        names = [version_name] if version_name else list(PREFERRED_VERSIONS.get(model, DEFAULT_VERSIONS))
+        for name in names:
             if hasattr(OCRVersion, name):
                 versions.append(getattr(OCRVersion, name))
     attempts = []
     for version in versions or [None]:
-        params = {"Global.log_level": "warning"}
-        if lang is not None:
-            params["Rec.lang_type"] = lang
+        params = {"Global.log_level": "warning", "Rec.lang_type": lang}
         if version is not None:
             params["Rec.ocr_version"] = version
+        if size and ModelType is not None and hasattr(ModelType, size.upper()):
+            params["Rec.model_type"] = getattr(ModelType, size.upper())
         attempts.append(params)
     if model == "ch":
         attempts.append({})  # library defaults
@@ -108,7 +130,7 @@ def _engine(model: str):
     for params in attempts:
         try:
             engine = RapidOCR(params=params) if params else RapidOCR()
-            engine(np.full((32, 96, 3), 255, np.uint8))  # forces model download / load now
+            engine(probe)  # runs detection and recognition: downloads models, rejects unsupported languages
             log.info("neural model ready: %s %s", model, {k: str(v) for k, v in params.items()})
             return engine
         except Exception as exc:  # noqa: BLE001
@@ -119,14 +141,14 @@ def _engine(model: str):
 def status() -> NeuralStatus:
     if not available():
         return NeuralStatus(False, "rapidocr not installed", [])
-    ready = [m for m in ("latin", "ch") if _engine(m) is not None]
+    ready = [m for m in (DEFAULT_LATIN, "en", "ch") if _engine(m) is not None]
     return NeuralStatus(bool(ready), "ok" if ready else "models could not be loaded", ready)
 
 
 def warm_up() -> None:
     """Load the default models in the background so the first photo is fast."""
     def run():
-        for model in ("latin", "ch"):
+        for model in (DEFAULT_LATIN, "ch"):
             try:
                 _engine(model)
             except Exception:  # noqa: BLE001
@@ -140,20 +162,61 @@ def _read(engine, image: np.ndarray):
         return engine(image)
 
 
-def run_neural(image: np.ndarray, script: str | None = None, variant: str = "neural") -> OcrOutput | None:
+def diagnose(image: np.ndarray, model: str, version: str | None, size: str | None = None) -> dict:
+    """Read one image with one specific model/version/size (used to compare models during development)."""
+    engine = _engine(model, version, size)
+    if engine is None:
+        return {"available": False}
+    bgr = cv2.cvtColor(image, cv2.COLOR_GRAY2BGR) if image.ndim == 2 else image
+    t0 = time.perf_counter()
+    result = _read(engine, bgr)
+    out = _to_output(result, model, "diagnose")
+    return {"available": True, "text": out.text, "mean_conf": out.mean_conf,
+            "ms": round((time.perf_counter() - t0) * 1000),
+            "engine_params": str(getattr(engine, "cfg", ""))[:300]}
+
+
+def models_for(script: str | None, lang_hint: str | None) -> list[str]:
+    """
+    Recognition languages to try, best guess first. OSD often misjudges the
+    script of handwriting (Latin read as Cyrillic or Fraktur), so the default
+    Latin model is always tried as well; the most confident reading wins.
+    """
+    models: list[str] = []
+    if lang_hint:
+        for part in lang_hint.split("+"):
+            if part in TESS_TO_NEURAL:
+                models.append(TESS_TO_NEURAL[part])
+    models += SCRIPT_MODELS.get(script, SCRIPT_MODELS[None])
+    models = list(dict.fromkeys(models))
+    if script not in ("Han", "Japanese", "Katakana", "Hiragana", "Hangul", "Korean"):
+        # Second place at the latest, so it is always among the models tried.
+        if DEFAULT_LATIN not in models[:2]:
+            if DEFAULT_LATIN in models:
+                models.remove(DEFAULT_LATIN)
+            models.insert(min(1, len(models)), DEFAULT_LATIN)
+    return models
+
+
+def run_neural(image: np.ndarray, script: str | None = None, variant: str = "neural",
+               lang_hint: str | None = None, max_models: int = 3) -> OcrOutput | None:
     """
     Read `image` (gray or BGR) with the neural pipeline. Tries the recognition
-    models that suit the detected writing system and keeps the most confident.
-    Returns None when the engine is not available.
+    languages that suit the detected script and language and keeps the most
+    confident. Returns None when the engine is not available.
     """
     if not available():
         return None
     bgr = cv2.cvtColor(image, cv2.COLOR_GRAY2BGR) if image.ndim == 2 else image
     best: OcrOutput | None = None
-    for model in SCRIPT_MODELS.get(script, SCRIPT_MODELS[None]):
+    tried = 0
+    for model in models_for(script, lang_hint):
+        if tried >= max_models:
+            break
         engine = _engine(model)
         if engine is None:
             continue
+        tried += 1
         t0 = time.perf_counter()
         try:
             result = _read(engine, bgr)
@@ -165,8 +228,8 @@ def run_neural(image: np.ndarray, script: str | None = None, variant: str = "neu
                  (time.perf_counter() - t0) * 1000)
         if best is None or out.score > best.score:
             best = out
-        if model == "latin" and out.mean_conf >= 90:
-            break  # confident enough; skip the slower fallbacks
+        if out.mean_conf >= 93 and len(out.words) >= 1:
+            break  # confident enough; skip the remaining languages
     return best
 
 

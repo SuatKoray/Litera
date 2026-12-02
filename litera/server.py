@@ -277,6 +277,18 @@ def _schedule_restart() -> None:
         asyncio.get_event_loop().call_later(0.3, lambda: setattr(lifetime.server, "should_exit", True))
 
 
+async def neural_diagnose(request: Request) -> JSONResponse:
+    """Local only: read an image with a chosen neural model/version, to compare models."""
+    if not _is_local(request):
+        return error("local_only", 403)
+    form = await request.form(max_files=1, max_part_size=MAX_UPLOAD_MB * 1024 * 1024)
+    data = await form["file"].read()
+    img = await run_in_threadpool(load_image, data)
+    result = await run_in_threadpool(neural.diagnose, img, str(form.get("model", "tr")),
+                                     form.get("version") or None, form.get("size") or None)
+    return JSONResponse(result)
+
+
 async def restart(request: Request) -> JSONResponse:
     if not _is_local(request) or not lifetime.managed:
         return error("local_only", 403)
@@ -311,6 +323,7 @@ routes = [
     Route("/api/samples", samples),
     Route("/api/network", network, methods=["GET", "POST"]),
     Route("/api/admin/restart", restart, methods=["POST"]),
+    Route("/api/admin/neural", neural_diagnose, methods=["POST"]),
     Mount("/samples", StaticFiles(directory=SAMPLES_DIR, check_dir=False), name="samples"),
     Route("/api/session/{action:str}/{page_id:str}", session, methods=["POST"]),
     Mount("/static", StaticFiles(directory=WEB_DIR / "static"), name="static"),

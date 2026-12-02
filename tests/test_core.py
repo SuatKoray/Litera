@@ -233,3 +233,27 @@ def test_live_mode_keeps_frame_coordinates(base):
     scale = out["image_size"]["width"] / w
     first = out["words"][0]
     assert abs(first["x"] / scale - (120 + 60)) < 40  # box sits on the text inside the border
+
+
+@needs_tesseract
+def test_restore_turkish_letters_from_tesseract(base):
+    """Neural output without ı/ş/ğ gets them back where Tesseract agrees on the word."""
+    from litera.core.engines import OcrOutput, Word, run_tesseract
+    from litera.core.pipeline import _FOLD, _restore_letters
+
+    gray = pp.to_gray(base)
+    tess = run_tesseract(gray, lang="tur+eng")
+    lines = {}
+    for w in tess.words:
+        lines.setdefault(w.line_id, []).append(w)
+    words = []
+    for i, ws in enumerate(lines.values()):
+        x0, y0 = min(w.x for w in ws), min(w.y for w in ws)
+        x1, y1 = max(w.x + w.w for w in ws), max(w.y + w.h for w in ws)
+        ascii_text = " ".join(w.text for w in ws).translate(_FOLD)
+        words.append(Word(ascii_text, 95.0, x0, y0, x1 - x0, y1 - y0, f"n.1.{i}"))
+    fake = OcrOutput("neural", "light", "neural/latin", "\n".join(w.text for w in words), words, 95.0)
+    assert "ı" not in fake.text
+    restored = _restore_letters(fake, gray)
+    assert accuracy(SAMPLE_TEXT, restored.text) > accuracy(SAMPLE_TEXT, fake.text) + 5
+    assert "işleme" in restored.text and "yazıları" in restored.text

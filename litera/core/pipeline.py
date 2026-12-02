@@ -20,10 +20,10 @@ import cv2
 import numpy as np
 
 from .documents import load_pages
-from .engines import (OcrOutput, detect_orientation, installed_languages, is_installed,
+from .engines import (OcrOutput, Word, detect_orientation, installed_languages, is_installed,
                       lang_for_script, run_tesseract, usable_lang)
 from .langid import latin_scores
-from . import neural
+from . import neural, turkish
 from .languages import DEFAULT_LANG, display_name
 from .preprocess import PreprocessResult, load_image, normalize_size, preprocess
 
@@ -41,8 +41,8 @@ PROBE_SCRIPTS = ["Arabic", "Devanagari", "Cyrillic", "Han", "Japanese", "Hangul"
 
 
 ENGINES = ("auto", "classic", "neural")
-NEURAL_SKIP_CONF = 88.0  # Tesseract this confident on printed text: no need for the neural engine
-NEURAL_MARGIN = 4.0      # the neural reading must beat Tesseract by this many points to win
+NEURAL_SKIP_CONF = 90.0  # Tesseract this confident on printed text: no need for the neural engine
+NEURAL_MARGIN = 2.0      # otherwise the more confident engine wins; ties go to Tesseract
 
 
 @dataclass
@@ -243,8 +243,11 @@ def _choose_engine(classic: OcrOutput | None, neural_out: OcrOutput | None) -> O
         return neural_out
     if classic.mean_conf >= NEURAL_SKIP_CONF and len(classic.words) >= 3:
         return classic
-    more_text = len(neural_out.text.replace(" ", "")) > 1.4 * len(classic.text.replace(" ", ""))
-    if neural_out.mean_conf >= classic.mean_conf + NEURAL_MARGIN or (more_text and neural_out.mean_conf >= 70):
+    # Measured on Windows with handwriting-style and printed fonts: whenever
+    # Tesseract was below 90, the more confident engine was also the more
+    # accurate one (Tesseract misreads handwriting as Hebrew, Fraktur, ...
+    # with low confidence; the neural engine is confident when it is right).
+    if neural_out.mean_conf >= classic.mean_conf + NEURAL_MARGIN:
         return neural_out
     return classic
 
@@ -268,6 +271,92 @@ def _confident_only(result: OcrOutput, min_conf: float = 55) -> OcrOutput:
                      kept, round(mean, 1))
 
 
+_FOLD = str.maketrans("ıİşŞğĞçÇöÖüÜâÂîÎûÛ", "iIsSgGcCoOuUaAiIuU")
+_EDGE_PUNCT = re.compile(r"^[\W_]+|[\W_]+$", re.UNICODE)
+MAX_RESTORE_LINES = 40
+
+
+def _fold(word: str) -> str:
+    """Compare words ignoring Turkish/accented letters, case and surrounding punctuation."""
+    return _EDGE_PUNCT.sub("", word).translate(_FOLD).casefold()
+
+
+def _restore_letters(neural_out: OcrOutput, image: np.ndarray, psm_lang: str | None = None) -> OcrOutput:
+    """
+    Put back letters the neural recogniser does not know.
+
+    The neural model reads handwriting far better than Tesseract, but its
+    character set lacks letters such as ı, ş and ğ ("Yarin" instead of
+    "Yarın"). Each line it found is cropped and also read by Tesseract with
+    the language's dictionary. Where both readings are the same word apart
+    from those letters, Tesseract's spelling is used; everything else keeps
+    the neural reading.
+    """
+    gray = image if image.ndim == 2 else cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+    lang = psm_lang
+    if lang is None:
+        scores = latin_scores(neural_out.text)
+        top = scores.most_common(1)
+        lang = top[0][0] if top and top[0][1] >= STRONG_GUESS and is_installed(top[0][0]) else usable_lang(DEFAULT_LANG)
+    h_img, w_img = gray.shape[:2]
+    changed = False
+    new_words: list[Word] = []
+    for w in neural_out.words[:MAX_RESTORE_LINES]:
+        pad = max(4, w.h // 4)
+        crop = gray[max(0, w.y - pad):min(h_img, w.y + w.h + pad), max(0, w.x - pad):min(w_img, w.x + w.w + pad)]
+        if crop.size == 0:
+            new_words.append(w)
+            continue
+        if crop.shape[0] < 48:
+            crop = cv2.resize(crop, None, fx=48 / crop.shape[0], fy=48 / crop.shape[0], interpolation=cv2.INTER_CUBIC)
+        tess_tokens = run_tesseract(crop, lang=lang, psm=7).text.split()
+        pool = {}
+        for tok in tess_tokens:
+            pool.setdefault(_fold(tok), []).append(tok)
+        out_tokens = []
+        for tok in w.text.split():
+            key = _fold(tok)
+            match = pool.get(key)
+            if key and match:
+                core = _EDGE_PUNCT.sub("", match.pop(0))
+                restored = tok.replace(_EDGE_PUNCT.sub("", tok), core, 1) if core else tok
+                changed |= restored != tok
+                out_tokens.append(restored)
+            else:
+                out_tokens.append(tok)
+        new_words.append(Word(" ".join(out_tokens), w.conf, w.x, w.y, w.w, w.h, w.line_id))
+    new_words += neural_out.words[MAX_RESTORE_LINES:]
+    if not changed:
+        return neural_out
+    lines: dict[str, list[str]] = {}
+    for w in new_words:
+        lines.setdefault(w.line_id, []).append(w.text)
+    text = "\n".join(" ".join(t) for t in lines.values())
+    return OcrOutput(neural_out.engine, neural_out.variant, neural_out.lang, text, new_words, neural_out.mean_conf)
+
+
+def _looks_turkish(text: str, lang_hint: str | None) -> bool:
+    """Is this (possibly unaccented) Latin text Turkish? Decides whether letters are restored."""
+    if lang_hint and "tur" not in lang_hint.split("+") and lang_hint not in (AUTO, DEFAULT_LANG):
+        return False
+    scores = latin_scores(text)
+    if not scores:
+        return True  # no evidence either way: Litera's default language
+    top, value = scores.most_common(1)[0]
+    return top in ("tur", "aze") or scores.get("tur", 0.0) >= 0.8 * value
+
+
+def _turkish_letters(result: OcrOutput, lang_hint: str | None) -> OcrOutput:
+    """Apply the Turkish letter restorer to a neural reading of Turkish text."""
+    if result.engine != "neural" or not turkish.available() or not _looks_turkish(result.text, lang_hint):
+        return result
+    words = [Word(turkish.restore(w.text), w.conf, w.x, w.y, w.w, w.h, w.line_id) for w in result.words]
+    text = turkish.restore(result.text)
+    if text == result.text:
+        return result
+    return OcrOutput(result.engine, result.variant, result.lang, text, words, result.mean_conf)
+
+
 def read_live(img: np.ndarray, opts: OcrOptions) -> dict:
     """
     Fast path for camera frames (several per second are requested).
@@ -285,14 +374,15 @@ def read_live(img: np.ndarray, opts: OcrOptions) -> dict:
     candidate = pre.light if pre.inverted or img.ndim == 2 else normalize_size(img)
     best = None
     if opts.engine in ("auto", "neural"):
-        best = neural.run_neural(candidate, script=script, variant="frame")
+        hint = None if opts.lang == AUTO else usable_lang(opts.lang)
+        best = neural.run_neural(candidate, script=script, variant="frame", lang_hint=hint, max_models=1)
     if opts.engine == "classic" or best is None or best.mean_conf < 75:
         lang = usable_lang(opts.lang) if opts.lang != AUTO else (
             (lang_for_script(script) if script else None) or usable_lang(DEFAULT_LANG))
         classic = _confident_only(run_tesseract(pre.binary, lang=lang, psm=opts.psm, variant="frame"))
         best = classic if opts.engine == "classic" else _choose_engine(classic, best)
     if best is not None and best.engine == "neural":
-        best = _confident_only(best, min_conf=50)
+        best = _turkish_letters(_confident_only(best, min_conf=50), None if opts.lang == AUTO else opts.lang)
     text = _tidy(best.text, best.lang) if best else ""
     return {
         "text": text,
@@ -333,11 +423,17 @@ def read_page(img: np.ndarray, opts: OcrOptions) -> dict:
         weak = best is None or best.mean_conf < NEURAL_SKIP_CONF or len(best.words) < 3
         if opts.engine == "neural" or weak:
             image = candidates.get("light", next(iter(candidates.values())))
-            n = neural.run_neural(image, script=pre.script if pre else None,
+            hint = best.lang if best is not None and not best.lang.startswith("script/") else (
+                None if opts.lang == AUTO else usable_lang(opts.lang))
+            n = neural.run_neural(image, script=pre.script if pre else None, lang_hint=hint,
                                   variant="light" if "light" in candidates else next(iter(candidates)))
             if n is not None:
                 results.append(n)
                 best = n if opts.engine == "neural" else _choose_engine(best, n)
+                if best is n:
+                    explicit = None if opts.lang == AUTO else usable_lang(opts.lang)
+                    best = _restore_letters(n, image, explicit)
+                    best = _turkish_letters(best, explicit)
     if best is None:  # neural-only request without the neural engine installed
         best = _best([run_tesseract(im, lang=usable_lang(DEFAULT_LANG), psm=opts.psm, variant=name)
                       for name, im in candidates.items()])

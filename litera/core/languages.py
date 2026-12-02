@@ -225,6 +225,15 @@ POPULAR = ["tur+eng", "tur", "eng", "deu", "fra", "spa", "ita", "rus", "ara", "f
 
 
 NEURAL_NAMES = {
+    "tr": ("Turkish (neural)", "Türkçe (yapay zekâ)"),
+    "de": ("German (neural)", "Almanca (yapay zekâ)"),
+    "fr": ("French (neural)", "Fransızca (yapay zekâ)"),
+    "es": ("Spanish (neural)", "İspanyolca (yapay zekâ)"),
+    "it": ("Italian (neural)", "İtalyanca (yapay zekâ)"),
+    "pt": ("Portuguese (neural)", "Portekizce (yapay zekâ)"),
+    "pl": ("Polish (neural)", "Lehçe (yapay zekâ)"),
+    "ru": ("Russian (neural)", "Rusça (yapay zekâ)"),
+    "ar": ("Arabic (neural)", "Arapça (yapay zekâ)"),
     "latin": ("Latin alphabet (neural)", "Latin alfabesi (yapay zekâ)"),
     "en": ("English (neural)", "İngilizce (yapay zekâ)"),
     "ch": ("Chinese + English (neural)", "Çince + İngilizce (yapay zekâ)"),
