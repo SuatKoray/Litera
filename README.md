@@ -59,9 +59,10 @@ Real-photo results are added as the test set grows.
 1. Download or clone this repository.
 2. Double-click **`Litera.exe`**.
 
-The first start downloads Python, Tesseract and every language model into `Litera\runtime`
-(about 3–10 minutes, once). Nothing is installed outside the folder and no administrator rights are
-needed. Delete the folder to remove Litera completely.
+The first start sets up a private runtime in `Litera\runtime` (about 3–10 minutes, once):
+portable Python from the official python.org NuGet package, Tesseract 5 (an existing installation is
+reused; otherwise the UB Mannheim build is installed and copied into the folder) and every language
+model. After that Litera runs entirely from its own folder.
 
 `Litera.exe` is built from [`launcher/`](launcher) and attached to each [release](../../releases).
 To build it yourself: `tools/build_launcher.sh` (Go 1.22+, works from any OS).
