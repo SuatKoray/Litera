@@ -131,6 +131,13 @@ try {
     & $Python -m pip install --disable-pip-version-check --no-warn-script-location --upgrade -r $Reqs
     Assert-Exit 'Installing Python packages'
 
+    # The neural engine (handwriting, camera photos) downloads its models once.
+    Write-Note 'Yapay zekâ modelleri hazırlanıyor / preparing the neural OCR models...'
+    Push-Location $Root
+    & $Python -c "from litera.core import neural; s = neural.status(); print('      neural:', s.detail, ', '.join(s.models))"
+    if ($LASTEXITCODE -ne 0) { Write-Note 'Yapay zekâ motoru hazırlanamadı; Litera Tesseract ile çalışmaya devam eder.' }
+    Pop-Location
+
     # 4. Languages -----------------------------------------------------------------
     Write-Step 4 'Tüm diller indiriliyor (120+ dil, 35+ yazı sistemi)' 'Downloading every language (120+ languages, 35+ scripts)'
     $have = @(Get-ChildItem -Path $Tessdata -Filter *.traineddata -ErrorAction SilentlyContinue).Count

@@ -23,6 +23,7 @@ from .documents import load_pages
 from .engines import (OcrOutput, detect_orientation, installed_languages, is_installed,
                       lang_for_script, run_tesseract, usable_lang)
 from .langid import latin_scores
+from . import neural
 from .languages import DEFAULT_LANG, display_name
 from .preprocess import PreprocessResult, load_image, normalize_size, preprocess
 
@@ -39,6 +40,11 @@ PROBE_SCRIPTS = ["Arabic", "Devanagari", "Cyrillic", "Han", "Japanese", "Hangul"
                  "Hebrew", "Thai", "Bengali", "Tamil", "Georgian", "Armenian", "Ethiopic"]
 
 
+ENGINES = ("auto", "classic", "neural")
+NEURAL_SKIP_CONF = 88.0  # Tesseract this confident on printed text: no need for the neural engine
+NEURAL_MARGIN = 4.0      # the neural reading must beat Tesseract by this many points to win
+
+
 @dataclass
 class OcrOptions:
     lang: str = AUTO
@@ -46,6 +52,9 @@ class OcrOptions:
     detect_document: bool = True
     psm: int = 3                   # 3 auto layout, 4 columns, 6 block, 7 line, 11 sparse
     include_images: bool = True    # step images and view image in the response
+    engine: str = "auto"           # auto: both engines, best wins; classic: Tesseract; neural: PP-OCR
+    live: bool = False             # camera frames: fast path, coordinates stay in the frame
+    script_hint: str | None = None # live mode: writing system seen in the previous frame
 
 
 def encode_image(img: np.ndarray, max_side: int = 1000, quality: int = 82) -> str:
@@ -219,6 +228,84 @@ def _tidy(text: str, lang: str) -> str:
     return text
 
 
+def _choose_engine(classic: OcrOutput | None, neural_out: OcrOutput | None) -> OcrOutput:
+    """
+    Pick between Tesseract and the neural engine.
+
+    Tesseract with language dictionaries is the most accurate on printed text,
+    so it is kept whenever it is confident. Handwriting, webcam frames and signs
+    give Tesseract low confidence or few words; then the neural reading wins if
+    it is clearly more confident or found clearly more text.
+    """
+    if neural_out is None or not neural_out.words:
+        return classic
+    if classic is None or not classic.words:
+        return neural_out
+    if classic.mean_conf >= NEURAL_SKIP_CONF and len(classic.words) >= 3:
+        return classic
+    more_text = len(neural_out.text.replace(" ", "")) > 1.4 * len(classic.text.replace(" ", ""))
+    if neural_out.mean_conf >= classic.mean_conf + NEURAL_MARGIN or (more_text and neural_out.mean_conf >= 70):
+        return neural_out
+    return classic
+
+
+_PUNCT_ONLY = re.compile(r"^[\W_]+$", re.UNICODE)
+
+
+def _confident_only(result: OcrOutput, min_conf: float = 55) -> OcrOutput:
+    """
+    Camera frames contain paper edges, ruled lines and background clutter that
+    Tesseract reads as fragments ("———", "ESS"). Keep words that are confident,
+    and drop short or punctuation-only fragments unless they are very confident.
+    """
+    kept = [w for w in result.words
+            if w.conf >= min_conf and not _PUNCT_ONLY.match(w.text) and (len(w.text) > 2 or w.conf >= 80)]
+    lines: dict[str, list[str]] = {}
+    for w in kept:
+        lines.setdefault(w.line_id, []).append(w.text)
+    mean = float(np.mean([w.conf for w in kept])) if kept else 0.0
+    return OcrOutput(result.engine, result.variant, result.lang, "\n".join(" ".join(t) for t in lines.values()),
+                     kept, round(mean, 1))
+
+
+def read_live(img: np.ndarray, opts: OcrOptions) -> dict:
+    """
+    Fast path for camera frames (several per second are requested).
+
+    No perspective warp, rotation or deskew, so word boxes stay exactly where
+    the text is in the video frame and the interface can draw them live. The
+    neural engine (fast and good with handwriting) reads first; Tesseract is
+    used when the neural engine is unavailable or unsure.
+    """
+    t0 = time.perf_counter()
+    pre = preprocess(img, detect_document=False, do_denoise=False, orientation=None, deskew=False)
+    script = opts.script_hint
+    # The neural models were trained on natural colour photos; dark-mode frames are
+    # given to them inverted. Both images share the coordinates of `pre.gray`.
+    candidate = pre.light if pre.inverted or img.ndim == 2 else normalize_size(img)
+    best = None
+    if opts.engine in ("auto", "neural"):
+        best = neural.run_neural(candidate, script=script, variant="frame")
+    if opts.engine == "classic" or best is None or best.mean_conf < 75:
+        lang = usable_lang(opts.lang) if opts.lang != AUTO else (
+            (lang_for_script(script) if script else None) or usable_lang(DEFAULT_LANG))
+        classic = _confident_only(run_tesseract(pre.binary, lang=lang, psm=opts.psm, variant="frame"))
+        best = classic if opts.engine == "classic" else _choose_engine(classic, best)
+    if best is not None and best.engine == "neural":
+        best = _confident_only(best, min_conf=50)
+    text = _tidy(best.text, best.lang) if best else ""
+    return {
+        "text": text,
+        "language": best.lang if best else "",
+        "engine": best.engine if best else "",
+        "mean_confidence": best.mean_conf if best else 0.0,
+        "word_count": len(best.words) if best else 0,
+        "words": [w.to_dict() for w in best.words] if best else [],
+        "image_size": {"width": int(pre.gray.shape[1]), "height": int(pre.gray.shape[0])},
+        "timings_ms": {"total": round((time.perf_counter() - t0) * 1000)},
+    }
+
+
 def read_page(img: np.ndarray, opts: OcrOptions) -> dict:
     """OCR one page image. Returns a JSON-ready dict."""
     t0 = time.perf_counter()
@@ -233,18 +320,33 @@ def read_page(img: np.ndarray, opts: OcrOptions) -> dict:
 
     auto = opts.lang == AUTO
     results: list[OcrOutput] = []
-    if auto:
-        best = _auto_language(candidates, pre, opts.psm, results)
-        best = _refine_layout(candidates, best, opts.psm, results)
-    else:
-        lang = usable_lang(opts.lang)
-        results = [run_tesseract(im, lang=lang, psm=opts.psm, variant=name) for name, im in candidates.items()]
-        best = _refine_layout(candidates, _best(results), opts.psm, results)
+    best: OcrOutput | None = None
+    if opts.engine != "neural":
+        if auto:
+            best = _auto_language(candidates, pre, opts.psm, results)
+            best = _refine_layout(candidates, best, opts.psm, results)
+        else:
+            lang = usable_lang(opts.lang)
+            results = [run_tesseract(im, lang=lang, psm=opts.psm, variant=name) for name, im in candidates.items()]
+            best = _refine_layout(candidates, _best(results), opts.psm, results)
+    if opts.engine != "classic" and neural.available():
+        weak = best is None or best.mean_conf < NEURAL_SKIP_CONF or len(best.words) < 3
+        if opts.engine == "neural" or weak:
+            image = candidates.get("light", next(iter(candidates.values())))
+            n = neural.run_neural(image, script=pre.script if pre else None,
+                                  variant="light" if "light" in candidates else next(iter(candidates)))
+            if n is not None:
+                results.append(n)
+                best = n if opts.engine == "neural" else _choose_engine(best, n)
+    if best is None:  # neural-only request without the neural engine installed
+        best = _best([run_tesseract(im, lang=usable_lang(DEFAULT_LANG), psm=opts.psm, variant=name)
+                      for name, im in candidates.items()])
     best.text = _tidy(best.text, best.lang)
     t_ocr = time.perf_counter()
 
     page = {
         "text": best.text,
+        "engine": best.engine,
         "language": best.lang,
         "language_name": {"tr": display_name(best.lang, "tr"), "en": display_name(best.lang, "en")},
         "auto_language": auto,
@@ -253,7 +355,7 @@ def read_page(img: np.ndarray, opts: OcrOptions) -> dict:
         "word_count": len(best.words),
         "words": [w.to_dict() for w in best.words],
         "candidates": [
-            {"variant": r.variant, "language": r.lang, "mean_confidence": r.mean_conf,
+            {"engine": r.engine, "variant": r.variant, "language": r.lang, "mean_confidence": r.mean_conf,
              "word_count": len(r.words), "score": round(r.score, 1)}
             for r in results
         ],

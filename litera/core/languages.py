@@ -224,8 +224,25 @@ POPULAR = ["tur+eng", "tur", "eng", "deu", "fra", "spa", "ita", "rus", "ara", "f
            "chi_sim", "jpn", "kor", "ell", "aze", "kaz", "uzb", "kir"]
 
 
+NEURAL_NAMES = {
+    "latin": ("Latin alphabet (neural)", "Latin alfabesi (yapay zekâ)"),
+    "en": ("English (neural)", "İngilizce (yapay zekâ)"),
+    "ch": ("Chinese + English (neural)", "Çince + İngilizce (yapay zekâ)"),
+    "chinese_cht": ("Chinese, Traditional (neural)", "Geleneksel Çince (yapay zekâ)"),
+    "japan": ("Japanese (neural)", "Japonca (yapay zekâ)"),
+    "korean": ("Korean (neural)", "Korece (yapay zekâ)"),
+    "cyrillic": ("Cyrillic (neural)", "Kiril (yapay zekâ)"),
+    "eslav": ("Cyrillic (neural)", "Kiril (yapay zekâ)"),
+    "arabic": ("Arabic (neural)", "Arapça (yapay zekâ)"),
+    "devanagari": ("Devanagari (neural)", "Devanagari (yapay zekâ)"),
+}
+
+
 def display_name(code: str, lang: str = "tr") -> str:
     idx = 1 if lang == "tr" else 0
+    if code.startswith("neural/"):
+        name = code.split("/", 1)[1]
+        return NEURAL_NAMES.get(name, (f"{name} (neural)", f"{name} (yapay zekâ)"))[idx]
     parts = []
     for part in code.split("+"):
         if part.startswith("script/"):
