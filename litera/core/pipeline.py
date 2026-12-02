@@ -29,9 +29,9 @@ from .preprocess import PreprocessResult, load_image, normalize_size, preprocess
 AUTO = "auto"
 DEFAULT_MARGIN = 1.02    # another model must beat Turkish+English by 2% to replace it
 UNSURE_CONF = 70.0       # below this, OSD's "no script" verdict is double-checked
-STRONG_GUESS = 1.5       # language-ID evidence at which the guessed model is trusted
-GUESS_TOLERANCE = 0.95   # ...as long as its OCR score is within 5% of the best
-LAYOUT_RETRY_CONF = 88.0 # automatic layout under this confidence: also try "single block"
+STRONG_GUESS = 1.5       # language-ID evidence at which a guessed model is trusted
+GUESS_TOLERANCE = 0.85   # ...as long as its OCR score is within 15% of the first pass
+SHORT_TEXT_WORDS = 40    # short texts are also read as a single block
 CJK_SCRIPTS = {"Han", "Japanese", "Katakana", "Hiragana"}
 CJK_LANGS = ["jpn", "chi_sim", "chi_tra"]
 # Writing systems tried when OSD cannot tell (too little text, connected scripts).
@@ -132,10 +132,13 @@ def _auto_language(candidates: dict[str, np.ndarray], pre: PreprocessResult | No
                 r = run_tesseract(small, lang=lang, psm=psm, variant=best.variant)
                 tried.append(r)
                 probes.append(r)
+        probes = [r for r in probes if len(r.words) >= 2]
         if probes:
-            winner = _best(probes)
+            # Mean confidence, not the usual score: a wrong script model turns one
+            # word into many one-letter "words", which inflates a count-based score.
+            winner = max(probes, key=lambda r: r.mean_conf)
             baseline = run_tesseract(small, lang=best.lang, psm=psm, variant=best.variant)
-            if winner.score > baseline.score * 1.1:
+            if winner.mean_conf > baseline.mean_conf + 10:
                 best = _best([best, run_tesseract(image, lang=winner.lang, psm=psm, variant=best.variant)])
                 tried.append(best)
                 if best.lang in CJK_LANGS:
@@ -143,29 +146,44 @@ def _auto_language(candidates: dict[str, np.ndarray], pre: PreprocessResult | No
                 return best
 
     if script in (None, "Latin") and best.words:
-        scores = latin_scores(best.text)
-        ranked = [lang for lang, _ in scores.most_common(3)]
-        current = best.lang.split("+")
-        # A language with clear evidence (its function words, its letters) is trusted
-        # even when Tesseract is slightly less confident with it: a dictionary-less
-        # first pass often reads "Größe" as "Grolse" with high confidence.
-        top = ranked[0] if ranked else None
-        if top and top not in current and scores[top] >= STRONG_GUESS and is_installed(top):
-            r = run_tesseract(image, lang=top, psm=psm, variant=best.variant)
-            tried.append(r)
-            if r.score >= best.score * GUESS_TOLERANCE:
-                best = r
-        shortlist = [g for g in ranked if g not in best.lang.split("+") and g not in current]
-        if "script/Latin" in installed_languages():
-            shortlist.append("script/Latin")
-        best = _try_languages(image, shortlist, best, psm, tried, margin=DEFAULT_MARGIN)
+        best = _refine_latin(image, best, psm, tried)
+    return best
+
+
+def _refine_latin(image: np.ndarray, first: OcrOutput, psm: int, tried: list[OcrOutput]) -> OcrOutput:
+    """
+    Re-read Latin text with the languages the first pass points to.
+
+    Tesseract is often just as confident in a wrong reading ("Grolse") as in the
+    right one ("Größe"), so confidence alone cannot pick the language. A guess
+    is accepted when its own output shows clear evidence of that language
+    (its function words and letters) and its OCR score stays close to the best.
+    """
+    current = first.lang.split("+")
+    first_scores = latin_scores(first.text)
+    ranked = [lang for lang, _ in first_scores.most_common(3) if lang not in current]
+    # The guess has to out-argue the languages already used: Turkish text is full
+    # of ö and ü, which alone must not turn it into German.
+    best, best_evidence = first, max((first_scores.get(lang, 0.0) for lang in current), default=0.0)
+    for lang in ranked:
+        if not is_installed(lang):
+            continue
+        r = run_tesseract(image, lang=lang, psm=psm, variant=first.variant)
+        tried.append(r)
+        evidence = latin_scores(r.text).get(lang, 0.0)
+        confirmed = (evidence >= STRONG_GUESS and evidence > best_evidence + 0.5
+                     and r.score >= first.score * GUESS_TOLERANCE)
+        if confirmed or r.score > best.score * DEFAULT_MARGIN:
+            best, best_evidence = r, max(evidence, best_evidence)
+    if "script/Latin" in installed_languages() and best is first:
+        best = _try_languages(image, ["script/Latin"], best, psm, tried, margin=DEFAULT_MARGIN)
     return best
 
 
 def _refine_layout(candidates: dict[str, np.ndarray], best: OcrOutput, psm: int,
                    tried: list[OcrOutput]) -> OcrOutput:
     """Automatic layout sometimes splits short texts oddly; compare with a single block."""
-    if psm != 3 or not best.words or best.mean_conf >= LAYOUT_RETRY_CONF:
+    if psm != 3 or not best.words or len(best.words) > SHORT_TEXT_WORDS:
         return best
     r = run_tesseract(candidates[best.variant], lang=best.lang, psm=6, variant=best.variant)
     tried.append(r)
@@ -173,6 +191,7 @@ def _refine_layout(candidates: dict[str, np.ndarray], best: OcrOutput, psm: int,
 
 
 _HANGUL_SYLLABLES = re.compile(r"(?<![\uac00-\ud7a3])[\uac00-\ud7a3](?: [\uac00-\ud7a3](?![\uac00-\ud7a3])){2,}")
+_THAI_GAP = re.compile(r"(?<=[\u0e00-\u0e7f]) +(?=[\u0e00-\u0e7f])")
 _CJK_GAP = re.compile(r"(?<=[\u3040-\u30ff\u3400-\u9fff\uff00-\uffef]) +(?=[\u3040-\u30ff\u3400-\u9fff\uff00-\uffef])")
 
 
@@ -184,6 +203,8 @@ def _tidy(text: str, lang: str) -> str:
         # Tesseract splits Korean words into single syllables ("프 로 그 램");
         # runs of three or more lone syllables are joined back into a word.
         text = _HANGUL_SYLLABLES.sub(lambda m: m.group(0).replace(" ", ""), text)
+    if "tha" in lang or "Thai" in lang:
+        text = _THAI_GAP.sub("", text)  # Thai is written without spaces between words
     if "ell" in lang or "Greek" in lang:
         text = text.replace("\u00b5", "\u03bc")  # micro sign -> Greek mu
     return text
