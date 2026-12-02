@@ -1,0 +1,42 @@
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Tesseract and language data
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y tesseract-ocr tesseract-ocr-tur tesseract-ocr-rus tesseract-ocr-deu fonts-dejavu-core
+      - name: Install Python packages
+        run: pip install -r requirements.txt pytest
+      - name: Run tests
+        run: python -m pytest
+      - name: Benchmark
+        run: python -m litera.bench.benchmark
+
+  launcher:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.22"
+      - name: Build Litera.exe
+        working-directory: launcher
+        run: |
+          GOOS=windows GOARCH=amd64 go vet .
+          GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-H windowsgui -s -w" -o ../Litera.exe .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Litera.exe
+          path: Litera.exe
