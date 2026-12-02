@@ -1,0 +1,19 @@
+[project]
+name = "litera"
+version = "1.0.0"
+description = "Photo to text in 100+ languages: OpenCV image enhancement + Tesseract OCR."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.10"
+authors = [
+  { name = "Suat Koray Ölmez" },
+  { name = "Abdulsamet Küçük" },
+  { name = "Oğuzhan Okumuş" },
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 120

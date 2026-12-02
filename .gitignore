@@ -1,0 +1,22 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+
+# Litera runtime (downloaded by Litera.exe on first run) and user data
+runtime/
+data/
+results/
+
+# Build output (published on the Releases page)
+/Litera.exe
+
+# Editors and OS
+.idea/
+.vscode/
+*.log
+.DS_Store
+Thumbs.db
+desktop.ini
