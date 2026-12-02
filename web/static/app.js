@@ -44,6 +44,23 @@
       step_orientation: ["Yön düzeltme", "Metin {rotation}° döndürülerek düz hale getirildi."],
       step_deskew: ["Eğiklik düzeltme", "Satırlar {angle}° döndürülerek yataylandı."],
       step_binary: ["İkili görüntü", "Uyarlamalı + Otsu eşikleme, lekeler temizlendi."],
+      liveScan: "Canlı tara", liveScanLong: "Kamerayla canlı tara", trySamples: "Örnekle dene:",
+      engine: "OCR motoru", engineAuto: "Otomatik (en iyisini seç)", engineClassic: "Basılı yazı (Tesseract)",
+      engineNeural: "El yazısı ve fotoğraf (yapay zekâ)", engineNameNeural: "Yapay zekâ", engineNameClassic: "Tesseract",
+      theme: "Tema", themeSystem: "Sistem", themeLight: "Açık", themeDark: "Koyu",
+      phoneTitle: "Telefondan kullan", phoneText: "Telefon bu bilgisayarla aynı Wi-Fi ağında olmalı. Açınca Windows izin sorarsa \"İzin ver\"i seç.",
+      phoneToggle: "Ağdaki cihazlara aç", phoneToggleHint: "Kapalıyken Litera'ya yalnızca bu bilgisayardan erişilir.",
+      phoneScan: "Telefonun kamerasıyla QR kodu okut. Açılan sayfada \"Ana ekrana ekle\" ile uygulama gibi kullanabilirsin.",
+      phoneRestarting: "Litera yeniden başlatılıyor…", phoneOffline: "Ağ bağlantısı bulunamadı. Bilgisayarın Wi-Fi'ye bağlı mı?",
+      phoneNotHere: "Bu ayar yalnızca Litera'nın çalıştığı bilgisayardan değiştirilebilir.",
+      liveText: "Okunan metin", pause: "Duraklat", resume: "Devam", captureDetail: "Dondur ve ayrıntılı oku",
+      cameraDevice: "Kamera", cameraStarting: "Kamera açılıyor…", cameraReading: "Okunuyor", cameraLines: "{n} satır · %{c}",
+      cameraNothing: "Yazı aranıyor", cameraHint: "Yazıyı çerçevenin içine getir ve sabit tut. Okunan satırlar görüntünün üzerinde işaretlenir.",
+      cameraEmpty: "Kamerayı bir yazıya doğrult. Okunan metin burada belirir.",
+      cameraDenied: "Kamera izni verilmedi. Pencerenin adres çubuğundaki kamera simgesinden izin verip tekrar dene.",
+      cameraMissing: "Bu bilgisayarda kamera bulunamadı.", cameraBusy: "Kamera başka bir uygulama tarafından kullanılıyor.",
+      cameraUnsupported: "Bu tarayıcı canlı kamerayı desteklemiyor; telefonun kendi kamerası açılıyor.",
+      sEngine: "",
     },
     en: {
       language: "Language", langAuto: "Detect language automatically", popular: "Popular", allLanguages: "All languages",
@@ -85,6 +102,23 @@
       step_orientation: ["Orientation", "Text rotated {rotation}° to stand upright."],
       step_deskew: ["Skew correction", "Lines rotated {angle}° to be horizontal."],
       step_binary: ["Binary image", "Adaptive + Otsu thresholding, specks removed."],
+      liveScan: "Live scan", liveScanLong: "Scan live with the camera", trySamples: "Try a sample:",
+      engine: "OCR engine", engineAuto: "Automatic (pick the best)", engineClassic: "Printed text (Tesseract)",
+      engineNeural: "Handwriting and photos (AI)", engineNameNeural: "AI", engineNameClassic: "Tesseract",
+      theme: "Theme", themeSystem: "System", themeLight: "Light", themeDark: "Dark",
+      phoneTitle: "Use from a phone", phoneText: "The phone must be on the same Wi-Fi as this computer. If Windows asks, choose \"Allow\".",
+      phoneToggle: "Open to devices on the network", phoneToggleHint: "When off, Litera is reachable from this computer only.",
+      phoneScan: "Scan the QR code with the phone's camera. Use \"Add to Home Screen\" to keep it like an app.",
+      phoneRestarting: "Restarting Litera…", phoneOffline: "No network connection found. Is this computer on Wi-Fi?",
+      phoneNotHere: "This can only be changed on the computer running Litera.",
+      liveText: "Recognised text", pause: "Pause", resume: "Resume", captureDetail: "Freeze and read in detail",
+      cameraDevice: "Camera", cameraStarting: "Starting camera…", cameraReading: "Reading", cameraLines: "{n} lines · {c}%",
+      cameraNothing: "Looking for text", cameraHint: "Bring the text inside the frame and hold still. Recognised lines are marked on the image.",
+      cameraEmpty: "Point the camera at some text. It shows up here.",
+      cameraDenied: "Camera permission was not granted. Allow it from the camera icon in the address bar and try again.",
+      cameraMissing: "No camera was found on this computer.", cameraBusy: "The camera is in use by another app.",
+      cameraUnsupported: "This browser cannot show a live camera; opening the phone's own camera instead.",
+      sEngine: "",
     },
   };
 
@@ -117,6 +151,7 @@
   const $ = (s) => document.querySelector(s);
   const el = {
     lang: $("#opt-lang"), psm: $("#opt-psm"), pre: $("#opt-pre"), doc: $("#opt-doc"), settings: $("#settings"),
+    engineSel: $("#opt-engine"),
     engine: $("#engine"), engineText: $("#engine-text"),
     sidebar: $("#sidebar"), history: $("#history"), historyEmpty: $("#history-empty"),
     historyOpen: $("#history-open"), historyClear: $("#history-clear"),
@@ -268,6 +303,7 @@
       body.append("psm", el.psm.value);
       body.append("preprocess", el.pre.checked);
       body.append("detect_document", el.doc.checked);
+      body.append("engine", el.engineSel.value);
       const res = await fetch("/api/ocr", { method: "POST", body, signal: ctrl.signal });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error ? data.error[ui] || data.error.en : `HTTP ${res.status}`);
@@ -314,6 +350,8 @@
       [langName + (doc.auto_language ? ` (${t("sAuto")})` : ""), ""],
     ];
     if (doc.page_count > 1) items.unshift([num(doc.page_count), t("sPages")]);
+    const engineUsed = doc.pages && doc.pages[0] && doc.pages[0].engine;
+    if (engineUsed) items.push([engineUsed === "neural" ? t("engineNameNeural") : t("engineNameClassic"), ""]);
     if (doc.timings_ms) items.push([num(doc.timings_ms.total / 1000, 1), t("sTime")]);
     setStatus(fromHistory ? new Date(doc.at).toLocaleString(ui) : (doc.word_count ? t("ready") : t("emptyText").split(".")[0] + "."), items);
 
@@ -458,6 +496,7 @@
   for (const input of [el.lang, el.psm, el.pre, el.doc]) {
     input.addEventListener("change", () => {
       if (input === el.lang) store.set("litera.lang", el.lang.value);
+      if (input === el.engineSel) store.set("litera.engine", el.engineSel.value);
       if (state.file && !el.result.hidden) read(state.file);
     });
   }
@@ -570,6 +609,7 @@
     ui = b.dataset.uiLang;
     store.set("litera.ui", ui);
     applyStrings();
+    cam.text.dataset.empty = t("cameraEmpty");
     renderLanguages();
     renderHistory();
     if (languageData) el.engineText.textContent = t("engineReady", { n: languageData.count });
@@ -584,11 +624,256 @@
     }
   }));
 
+  /* --------------------------------------------------------------- theme */
+  function applyTheme(choice) {
+    if (choice === "light" || choice === "dark") document.documentElement.dataset.theme = choice;
+    else delete document.documentElement.dataset.theme;
+    document.querySelectorAll("[data-theme-choice]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.themeChoice === choice));
+    const dark = choice === "dark" || (choice === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
+    document.querySelector('meta[name="theme-color"]').content = dark ? "#11151D" : "#172238";
+  }
+  let themeChoice = store.get("litera.theme", "system");
+  applyTheme(themeChoice);
+  const setTheme = (choice) => { themeChoice = choice; store.set("litera.theme", choice); applyTheme(choice); };
+  document.querySelectorAll("[data-theme-choice]").forEach((b) => b.addEventListener("click", () => setTheme(b.dataset.themeChoice)));
+  $("#theme-toggle").addEventListener("click", () => {
+    const dark = document.documentElement.dataset.theme === "dark" ||
+      (!document.documentElement.dataset.theme && matchMedia("(prefers-color-scheme: dark)").matches);
+    setTheme(dark ? "light" : "dark");
+  });
+  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => applyTheme(themeChoice));
+
+  el.engineSel.value = store.get("litera.engine", "auto");
+
+  /* ------------------------------------------------------------- samples */
+  async function loadSamples() {
+    try {
+      const data = await fetch("/api/samples").then((r) => r.json());
+      if (!data.items.length) return;
+      $("#samples").replaceChildren(...data.items.map((it) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "sample";
+        const img = document.createElement("img");
+        img.alt = "";
+        img.src = it.url.endsWith(".pdf") ? "/static/icons/icon-64.png" : it.url;
+        const label = document.createElement("span");
+        label.textContent = it.name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ");
+        b.append(img, label);
+        b.addEventListener("click", async () => {
+          const blob = await fetch(it.url).then((r) => r.blob());
+          read(new File([blob], it.name, { type: blob.type }));
+        });
+        return b;
+      }));
+      $("#samples-wrap").hidden = false;
+    } catch { /* samples are optional */ }
+  }
+
+  /* ---------------------------------------------------------- live camera */
+  const cam = {
+    dialog: $("#camera"), video: $("#camera-video"), boxes: $("#camera-boxes"), chip: $("#camera-chip"),
+    text: $("#camera-text"), message: $("#camera-message"), device: $("#camera-device"),
+    stream: null, running: false, paused: false, busy: false, script: null, lastText: "", emptyFrames: 0,
+  };
+  cam.text.dataset.empty = t("cameraEmpty");
+
+  function camChip(text, state = "") { cam.chip.textContent = text; cam.chip.dataset.state = state; }
+
+  async function startCamera(deviceId) {
+    stopStream();
+    cam.message.hidden = true;
+    camChip(t("cameraStarting"));
+    const video = deviceId ? { deviceId: { exact: deviceId } } : { facingMode: { ideal: "environment" } };
+    Object.assign(video, { width: { ideal: 1920 }, height: { ideal: 1080 } });
+    try {
+      cam.stream = await navigator.mediaDevices.getUserMedia({ video, audio: false });
+    } catch (err) {
+      const key = err.name === "NotAllowedError" ? "cameraDenied" : err.name === "NotFoundError" ? "cameraMissing"
+        : err.name === "NotReadableError" ? "cameraBusy" : null;
+      cam.message.textContent = key ? t(key) : err.message;
+      cam.message.hidden = false;
+      camChip("—");
+      return;
+    }
+    cam.video.srcObject = cam.stream;
+    await cam.video.play().catch(() => {});
+    try {
+      const devices = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === "videoinput");
+      const current = cam.stream.getVideoTracks()[0].getSettings().deviceId;
+      cam.device.replaceChildren(...devices.map((d, i) => Object.assign(document.createElement("option"),
+        { value: d.deviceId, textContent: d.label || `${t("cameraDevice")} ${i + 1}`, selected: d.deviceId === current })));
+      cam.device.hidden = devices.length < 2;
+    } catch { cam.device.hidden = true; }
+    cam.running = true;
+    loop();
+  }
+
+  function stopStream() {
+    cam.running = false;
+    if (cam.stream) cam.stream.getTracks().forEach((tr) => tr.stop());
+    cam.stream = null;
+  }
+
+  function grabFrame(maxSide) {
+    const v = cam.video;
+    if (!v.videoWidth) return null;
+    const scale = Math.min(1, maxSide / Math.max(v.videoWidth, v.videoHeight));
+    const c = document.createElement("canvas");
+    c.width = Math.round(v.videoWidth * scale);
+    c.height = Math.round(v.videoHeight * scale);
+    c.getContext("2d").drawImage(v, 0, 0, c.width, c.height);
+    return c;
+  }
+
+  // Place the box layer exactly over the visible video picture (object-fit: contain).
+  function layoutBoxes() {
+    const v = cam.video, stage = $("#camera-stage");
+    if (!v.videoWidth) return;
+    const sw = stage.clientWidth, sh = stage.clientHeight;
+    const scale = Math.min(sw / v.videoWidth, sh / v.videoHeight);
+    const w = v.videoWidth * scale, h = v.videoHeight * scale;
+    Object.assign(cam.boxes.style, { width: `${w}px`, height: `${h}px`, left: `${(sw - w) / 2}px`, top: `${(sh - h) / 2}px` });
+  }
+  addEventListener("resize", layoutBoxes);
+
+  async function loop() {
+    while (cam.running) {
+      if (cam.paused || cam.busy || document.hidden) { await new Promise((r) => setTimeout(r, 200)); continue; }
+      const frame = grabFrame(1280);
+      if (!frame) { await new Promise((r) => setTimeout(r, 200)); continue; }
+      cam.busy = true;
+      camChip(t("cameraReading"), "busy");
+      const started = performance.now();
+      try {
+        const blob = await new Promise((r) => frame.toBlob(r, "image/jpeg", 0.85));
+        const body = new FormData();
+        body.append("file", blob, "frame.jpg");
+        body.append("lang", el.lang.value);
+        body.append("engine", el.engineSel.value);
+        if (cam.script) body.append("script", cam.script);
+        const res = await fetch("/api/live", { method: "POST", body });
+        const data = await res.json();
+        if (res.ok && cam.running) showLive(data);
+      } catch { /* a dropped frame is fine; the next one follows */ }
+      cam.busy = false;
+      const wait = Math.max(0, 350 - (performance.now() - started));
+      await new Promise((r) => setTimeout(r, wait));
+    }
+  }
+
+  function showLive(data) {
+    layoutBoxes();
+    const { width: W, height: H } = data.image_size;
+    const good = data.words.filter((w) => w.conf >= 45);
+    cam.boxes.replaceChildren(...good.map((w) => {
+      const i = document.createElement("i");
+      i.dataset.level = w.conf >= 70 ? "hi" : "lo";
+      Object.assign(i.style, { left: `${(w.x / W) * 100}%`, top: `${(w.y / H) * 100}%`,
+        width: `${(w.w / W) * 100}%`, height: `${(w.h / H) * 100}%` });
+      return i;
+    }));
+    const text = (data.text || "").trim();
+    if (text && data.mean_confidence >= 50) {
+      cam.lastText = text;
+      cam.emptyFrames = 0;
+      cam.text.textContent = text;
+      camChip(t("cameraLines", { n: text.split("\n").length, c: Math.round(data.mean_confidence) }), "ok");
+    } else if (++cam.emptyFrames > 4) {
+      camChip(t("cameraNothing"));
+    }
+  }
+
+  async function openCamera() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      toast(t("cameraUnsupported"));
+      el.camera.click(); // phones over plain http: fall back to the native camera
+      return;
+    }
+    cam.paused = false;
+    $("#camera-pause").setAttribute("aria-pressed", "false");
+    $("#camera-pause").textContent = t("pause");
+    cam.text.textContent = "";
+    cam.boxes.replaceChildren();
+    cam.dialog.showModal();
+    await startCamera(store.get("litera.camera", null));
+  }
+
+  function closeCamera() {
+    stopStream();
+    if (cam.dialog.open) cam.dialog.close();
+  }
+
+  $("#camera-open").addEventListener("click", openCamera);
+  $("#camera-open-bar").addEventListener("click", openCamera);
+  $("#camera-close").addEventListener("click", closeCamera);
+  cam.dialog.addEventListener("cancel", (e) => { e.preventDefault(); closeCamera(); });
+  cam.device.addEventListener("change", () => { store.set("litera.camera", cam.device.value); startCamera(cam.device.value); });
+  $("#camera-pause").addEventListener("click", (e) => {
+    cam.paused = !cam.paused;
+    e.currentTarget.setAttribute("aria-pressed", cam.paused);
+    e.currentTarget.textContent = cam.paused ? t("resume") : t("pause");
+    if (cam.paused) cam.video.pause(); else cam.video.play();
+  });
+  $("#camera-copy").addEventListener("click", async () => {
+    if (!cam.lastText) return toast(t("nothingToCopy"));
+    try { await navigator.clipboard.writeText(cam.lastText); } catch { /* clipboard blocked */ }
+    toast(t("copied"));
+  });
+  $("#camera-capture").addEventListener("click", async () => {
+    const frame = grabFrame(3000);
+    if (!frame) return;
+    const blob = await new Promise((r) => frame.toBlob(r, "image/jpeg", 0.95));
+    closeCamera();
+    read(new File([blob], `camera-${Date.now()}.jpg`, { type: "image/jpeg" }));
+  });
+  document.addEventListener("keydown", (e) => {
+    if (cam.dialog.open && e.code === "Space") { e.preventDefault(); $("#camera-capture").click(); }
+  });
+  document.addEventListener("visibilitychange", () => { if (document.hidden && cam.dialog.open) cam.video.pause(); else if (cam.dialog.open && !cam.paused) cam.video.play(); });
+
+  /* ------------------------------------------------------- phone access */
+  const phone = { dialog: $("#phone"), toggle: $("#phone-lan"), qr: $("#phone-qr"), status: $("#phone-status") };
+  async function refreshPhone() {
+    try {
+      const info = await fetch("/api/network", { cache: "no-store" }).then((r) => r.json());
+      phone.toggle.checked = info.lan;
+      phone.qr.hidden = !info.url;
+      $("#phone-qr-img").innerHTML = info.qr || "";
+      $("#phone-url").textContent = info.url || "";
+      $("#phone-url").href = info.url || "#";
+      phone.status.textContent = info.lan && !info.url ? t("phoneOffline") : "";
+      phone.toggle.disabled = !["127.0.0.1", "localhost", "[::1]"].includes(location.hostname);
+      if (phone.toggle.disabled) phone.status.textContent = t("phoneNotHere");
+    } catch { /* server restarting */ }
+  }
+  $("#phone-open").addEventListener("click", () => { refreshPhone(); phone.dialog.showModal(); });
+  phone.dialog.addEventListener("click", (e) => { if (e.target === phone.dialog) phone.dialog.close(); });
+  phone.toggle.addEventListener("change", async () => {
+    phone.status.textContent = t("phoneRestarting");
+    phone.toggle.disabled = true;
+    try {
+      await fetch("/api/network", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ lan: phone.toggle.checked }) });
+    } catch { /* the server is already restarting */ }
+    // Wait for the restarted server, then show the address.
+    for (let i = 0; i < 60; i++) {
+      await new Promise((r) => setTimeout(r, 500));
+      try {
+        const res = await fetch("/api/health", { cache: "no-store" });
+        if (res.ok) { beacon("open"); await refreshPhone(); return; }
+      } catch { /* not up yet */ }
+    }
+    phone.status.textContent = t("errOffline");
+  });
+
   /* ---------------------------------------------------------------- PWA */
   if ("serviceWorker" in navigator && window.isSecureContext) navigator.serviceWorker.register("/sw.js").catch(() => {});
 
   applyStrings();
+  applyTheme(themeChoice);
   setStatus(t("ready"));
   renderHistory();
   loadLanguages();
+  loadSamples();
 })();
