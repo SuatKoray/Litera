@@ -51,6 +51,7 @@ class PreprocessResult:
     gray: np.ndarray                # cleaned, illumination-corrected grayscale
     binary: np.ndarray              # black text on white background
     light: np.ndarray | None = None  # geometry fixes only (safety-net candidate)
+    color: np.ndarray | None = None  # colour image with the same geometry (for the neural engine)
     steps: list[Step] = field(default_factory=list)
     skew_angle: float = 0.0
     rotation: int = 0               # 0 / 90 / 180 / 270, from orientation detection
@@ -186,9 +187,30 @@ def to_gray_contrast(img: np.ndarray) -> np.ndarray:
 
 
 def is_dark_background(gray: np.ndarray) -> bool:
-    """Light text on a dark background (dark-mode screens, blackboards)?"""
-    border = np.concatenate([gray[:10].ravel(), gray[-10:].ravel(), gray[:, :10].ravel(), gray[:, -10:].ravel()])
-    return float(np.median(border)) < 110 and float(np.median(gray)) < 128
+    """
+    Light text on a dark background (dark-mode screens, blackboards, signs)?
+
+    Decided by the polarity of the strokes, not by overall brightness: a white
+    page photographed in a dim room on a dark desk is dark overall but its text
+    is still darker than the paper around it. Ink is the minority of pixels in
+    any neighbourhood, so its pixels lie far from the local mean (here > 1.5
+    local standard deviations), while background pixels lie close to it. The
+    sign of those far deviations gives the polarity.
+    """
+    scale = 800 / max(gray.shape[:2])
+    small = cv2.resize(gray, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA) if scale < 1 else gray
+    g = small.astype(np.float32)
+    win = max(15, (max(small.shape[:2]) // 25) | 1)
+    mean = cv2.boxFilter(g, -1, (win, win))
+    sq = cv2.boxFilter(g * g, -1, (win, win))
+    std = np.sqrt(np.maximum(sq - mean * mean, 0))
+    dev = g - mean
+    textured = std > 8  # flat areas carry no text
+    dark_ink = int(np.count_nonzero(textured & (dev < -1.5 * std)))
+    light_ink = int(np.count_nonzero(textured & (dev > 1.5 * std)))
+    if dark_ink + light_ink < 0.001 * g.size:  # no clear strokes: fall back to brightness
+        return float(np.median(g)) < 90
+    return light_ink > 1.25 * dark_ink
 
 
 def estimate_noise(gray: np.ndarray) -> float:
@@ -229,6 +251,25 @@ def remove_shadows(gray: np.ndarray) -> np.ndarray:
 def enhance_contrast(gray: np.ndarray) -> np.ndarray:
     """CLAHE: local contrast boost that brings out faint or dim text."""
     return cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8)).apply(gray)
+
+
+def brighten_colour(img: np.ndarray) -> np.ndarray:
+    """
+    Colour image for the neural engine, with dim or washed-out light corrected.
+
+    The network reads colour, so the grayscale fixes above do not reach it. A
+    dark or low-contrast photo (dim room, faint pencil) gets CLAHE on the
+    lightness channel only; colours stay. Well-lit photos are returned as they are.
+    """
+    if img.ndim != 3:
+        return img
+    lab = cv2.cvtColor(img, cv2.COLOR_BGR2LAB)
+    lightness = lab[..., 0]
+    lo, hi = np.percentile(lightness[::4, ::4], (5, 95))
+    if hi >= 150 and hi - lo >= 60:  # some part of the picture is well lit, with contrast
+        return img
+    lab[..., 0] = cv2.createCLAHE(clipLimit=2.5, tileGridSize=(8, 8)).apply(lightness)
+    return cv2.cvtColor(lab, cv2.COLOR_LAB2BGR)
 
 
 def remove_specks(binary: np.ndarray) -> np.ndarray:
@@ -323,12 +364,15 @@ def preprocess(
     do_denoise: bool = True,
     orientation: OrientationDetector | None = None,
     deskew: bool = True,
+    verify_rotation=None,
 ) -> PreprocessResult:
     """
     Run the full pipeline and record every step.
 
     `orientation` is an optional callable (Tesseract OSD) returning an object
     with `rotate`, `orientation_conf`, `script` and `script_conf`.
+    `verify_rotation(rotated, original, script) -> bool` double-checks a turn
+    OSD is not sure of (dim photos can fool it into turning an upright page).
     """
     steps: list[Step] = []
 
@@ -349,6 +393,7 @@ def preprocess(
             document_found = True
             record("document", img, t)
 
+    color = img  # every geometric fix below is applied to this copy too
     t = time.perf_counter()
     gray = to_gray_contrast(img)
     inverted = is_dark_background(gray)
@@ -377,10 +422,14 @@ def preprocess(
         osd = orientation(gray)
         if osd is not None:
             script, script_conf = osd.script, osd.script_conf
-            if osd.rotate in (90, 180, 270) and osd.orientation_conf >= 1.5:
+            turn = osd.rotate in (90, 180, 270) and osd.orientation_conf >= 1.5
+            if turn and verify_rotation is not None and osd.orientation_conf < 10:
+                turn = verify_rotation(rotate_upright(gray, osd.rotate), gray, osd.script)
+            if turn:
                 rotation = osd.rotate
                 gray = rotate_upright(gray, rotation)
                 light = rotate_upright(light, rotation)
+                color = rotate_upright(color, rotation)
                 record("orientation", gray, t, rotation=rotation)
 
     t = time.perf_counter()
@@ -389,6 +438,7 @@ def preprocess(
     if abs(angle) >= 0.1:
         gray = rotate(gray, angle)
         light = rotate(light, angle)
+        color = rotate(color, angle)
         binary = binarize(gray)
     record("deskew", gray, t, angle=angle)
 
@@ -400,6 +450,7 @@ def preprocess(
         gray=gray,
         binary=binary,
         light=light,
+        color=color,
         steps=steps,
         skew_angle=angle,
         rotation=rotation,
