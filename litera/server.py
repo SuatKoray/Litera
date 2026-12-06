@@ -14,10 +14,13 @@ import json
 import logging
 import os
 import pathlib
+import secrets
 import socket
 import sys
+import threading
 import time
 
+import cv2
 from starlette.applications import Starlette
 from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
@@ -35,7 +38,12 @@ from litera.core.preprocess import load_image
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 WEB_DIR = ROOT / "web"
 SAMPLES_DIR = ROOT / "samples"
-SETTINGS_FILE = pathlib.Path(os.environ.get("LITERA_HOME", ROOT)) / "data" / "settings.json"
+HOME = pathlib.Path(os.environ.get("LITERA_HOME", ROOT))
+SETTINGS_FILE = HOME / "data" / "settings.json"
+FEEDBACK_DIR = HOME / "testler"  # "read wrong" reports: image + correct text, kept on this computer only
+MAX_FEEDBACK = 2000
+MAX_FEEDBACK_TEXT = 20_000
+BENCH_DIR = HOME / "data" / "bench"  # labelled sets made by litera.bench.make_sets
 RESTART_EXIT_CODE = 3  # tells Litera.exe to start the server again, keeping the window
 MAX_UPLOAD_MB = 40
 ALLOWED_PSM = {3, 4, 6, 7, 11}
@@ -58,6 +66,9 @@ ERRORS = {
     "engine_missing": ("OCR motoru bulunamadı. Litera.exe'yi yeniden çalıştırıp kurulumu tamamlayın.",
                        "The OCR engine was not found. Run Litera.exe again to finish setup."),
     "internal": ("Görüntü işlenirken beklenmeyen bir hata oluştu.", "Something went wrong while processing the image."),
+    "no_truth": ("Doğru metni yazın.", "Type the correct text."),
+    "feedback_full": ("testler klasörü dolu. Eski kayıtları silip tekrar deneyin.",
+                      "The testler folder is full. Delete old reports and try again."),
 }
 
 
@@ -213,6 +224,11 @@ async def ocr(request: Request) -> JSONResponse:
     except Exception:  # noqa: BLE001
         log.exception("OCR failed")
         return error("internal", 500)
+    first = result["pages"][0] if result.get("pages") else {}
+    log.info("read %s: %d page(s), engine=%s lang=%s conf=%.1f words=%d %d ms",
+             options.lang, result.get("page_count", 0), first.get("engine"), first.get("language"),
+             result.get("mean_confidence", 0.0), result.get("word_count", 0),
+             result.get("timings_ms", {}).get("total", 0))
     return JSONResponse(result)
 
 
@@ -238,7 +254,71 @@ async def live(request: Request) -> JSONResponse:
     except Exception:  # noqa: BLE001
         log.exception("live OCR failed")
         return error("internal", 500)
+    log.debug("live: engine=%s lang=%s conf=%.1f words=%d %d ms", result["engine"], result["language"],
+              result["mean_confidence"], result["word_count"], result["timings_ms"]["total"])
     return JSONResponse(result)
+
+
+def _save_feedback(img, truth: str, meta: dict) -> str:
+    """Write <stamp>.jpg, <stamp>.txt (the correct text) and <stamp>.json into testler/."""
+    FEEDBACK_DIR.mkdir(parents=True, exist_ok=True)
+    if sum(1 for _ in FEEDBACK_DIR.glob("*.txt")) >= MAX_FEEDBACK:
+        raise OverflowError
+    name = time.strftime("%Y%m%d-%H%M%S") + "-" + secrets.token_hex(2)
+    # The image is decoded and encoded again, so only pixels are written, never the uploaded bytes.
+    ok, jpg = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 96])
+    if not ok:
+        raise ValueError("unsupported_image")
+    (FEEDBACK_DIR / f"{name}.jpg").write_bytes(jpg.tobytes())
+    (FEEDBACK_DIR / f"{name}.txt").write_text(truth.strip() + "\n", encoding="utf-8")
+    (FEEDBACK_DIR / f"{name}.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
+    return name
+
+
+async def feedback(request: Request) -> JSONResponse:
+    """
+    "Read wrong" report: the image and the correct text are kept in testler/ so
+    that `python -m litera.bench.benchmark --dir testler` can measure and
+    improve Litera on real photos. Nothing leaves this computer.
+    """
+    try:
+        form = await request.form(max_files=1, max_fields=12, max_part_size=MAX_UPLOAD_MB * 1024 * 1024)
+    except Exception:  # noqa: BLE001
+        return error("too_large", 413)
+    upload = form.get("file")
+    if upload is None or not hasattr(upload, "read"):
+        return error("no_file", 400)
+    truth = str(form.get("truth", ""))[:MAX_FEEDBACK_TEXT].strip()
+    if not truth:
+        return error("no_truth", 400)
+    data = await upload.read()
+    if not data:
+        return error("empty_file", 400)
+    meta = {
+        "read": str(form.get("read", ""))[:MAX_FEEDBACK_TEXT],
+        "language": str(form.get("language", ""))[:64],
+        "engine": str(form.get("engine", ""))[:16],
+        "options": {k: str(form.get(k, ""))[:16] for k in ("lang", "psm", "preprocess", "detect_document", "engine_choice")},
+        "source": "camera" if str(form.get("source", "")) == "camera" else "file",
+        "client": "this computer" if _is_local(request) else "network",
+        "version": __version__,
+        "saved_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+    }
+    try:
+        img = await run_in_threadpool(load_image, data)
+        name = await run_in_threadpool(_save_feedback, img, truth, meta)
+    except ValueError:
+        return error("unsupported_image", 415)
+    except OverflowError:
+        return error("feedback_full", 507)
+    except OSError:
+        log.exception("saving feedback failed")
+        return error("internal", 500)
+    log.info("feedback saved: %s", name)
+    body = {"saved": name}
+    if _is_local(request):
+        body["folder"] = str(FEEDBACK_DIR)
+    return JSONResponse(body)
 
 
 async def samples(_: Request) -> JSONResponse:
@@ -284,9 +364,72 @@ async def neural_diagnose(request: Request) -> JSONResponse:
     form = await request.form(max_files=1, max_part_size=MAX_UPLOAD_MB * 1024 * 1024)
     data = await form["file"].read()
     img = await run_in_threadpool(load_image, data)
-    result = await run_in_threadpool(neural.diagnose, img, str(form.get("model", "tr")),
+    result = await run_in_threadpool(neural.diagnose, img, str(form.get("lang") or form.get("model") or "tr"),
                                      form.get("version") or None, form.get("size") or None)
     return JSONResponse(result)
+
+
+_bench: dict = {"running": False, "done": 0, "total": 0, "set": "", "engine": "", "rows": [], "summary": None}
+
+
+def _run_bench(folder: pathlib.Path, engine: str, limit: int, match: str) -> None:
+    from litera.bench.benchmark import evaluate_labelled, labelled_cases, summarize_labelled
+
+    cases = [c for c in labelled_cases(folder) if match in c[0]]
+    cases = cases[:limit] if limit else cases
+    _bench.update(total=len(cases), done=0, rows=[], summary=None, started=time.time())
+    for name, path, truth, meta in cases:
+        if _bench.get("stop"):
+            break
+        try:
+            row = evaluate_labelled(name, load_image(path.read_bytes()), truth, meta, engine)
+        except Exception as exc:  # noqa: BLE001
+            log.exception("benchmark case %s failed", name)
+            row = {"case": name, "error": str(exc)[:300]}
+        _bench["rows"].append(row)
+        _bench["done"] += 1
+    ok = [r for r in _bench["rows"] if "error" not in r]
+    _bench["summary"] = summarize_labelled(ok) if ok else None
+    out = BENCH_DIR / "results" / f"{_bench['set'].replace('/', '_') or 'all'}-{engine}-{time.strftime('%Y%m%d-%H%M%S')}.json"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps({"summary": _bench["summary"], "rows": _bench["rows"]}, ensure_ascii=False, indent=1),
+                   encoding="utf-8")
+    log.info("benchmark %s/%s finished: %s", _bench["set"], engine, (_bench["summary"] or {}).get("ALL"))
+    _bench.update(running=False, stop=False, file=str(out))
+
+
+async def bench(request: Request) -> JSONResponse:
+    """
+    Local only. POST {set, engine, limit, match}: score Litera on a labelled set
+    in data/bench (runs in the background). GET: progress and summary (?rows=1
+    adds every case). POST {stop: 1}: stop after the current image.
+    """
+    if not _is_local(request):
+        return error("local_only", 403)
+    if request.method == "GET":
+        body = {k: v for k, v in _bench.items() if k != "rows"}
+        if request.query_params.get("rows"):
+            body["rows"] = _bench["rows"]
+        return JSONResponse(body)
+    form = await request.form()
+    if form.get("stop"):
+        _bench["stop"] = True
+        return JSONResponse({"stopping": True})
+    if _bench["running"]:
+        return JSONResponse({"running": True}, status_code=409)
+    name = str(form.get("set", "")).strip().strip("/\\")
+    root = BENCH_DIR.resolve()
+    folder = (root / name).resolve()
+    if not folder.is_dir() or (folder != root and root not in folder.parents):
+        return JSONResponse({"error": "no such set", "sets": sorted(p.name for p in root.iterdir() if p.is_dir())
+                             if root.is_dir() else []}, status_code=404)
+    engine = str(form.get("engine", "auto"))
+    if engine not in (*ENGINES, "baseline"):
+        return error("bad_engine", 400)
+    _bench.update(running=True, stop=False, set=name, engine=engine, file=None)
+    threading.Thread(target=_run_bench, args=(folder, engine, int(form.get("limit") or 0), str(form.get("match", ""))),
+                     daemon=True, name="bench").start()
+    return JSONResponse({"started": True})
 
 
 async def restart(request: Request) -> JSONResponse:
@@ -312,6 +455,15 @@ def _static(name: str, media_type: str | None = None):
     return endpoint
 
 
+class _RevalidatedStatic(StaticFiles):
+    """Static files that the browser re-checks (cheap 304s), so an updated app.js is never stale."""
+
+    def file_response(self, *args, **kwargs):
+        response = super().file_response(*args, **kwargs)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
+
+
 routes = [
     Route("/", _static("index.html")),
     Route("/manifest.webmanifest", _static("manifest.webmanifest", "application/manifest+json")),
@@ -324,9 +476,11 @@ routes = [
     Route("/api/network", network, methods=["GET", "POST"]),
     Route("/api/admin/restart", restart, methods=["POST"]),
     Route("/api/admin/neural", neural_diagnose, methods=["POST"]),
+    Route("/api/feedback", feedback, methods=["POST"]),
+    Route("/api/admin/bench", bench, methods=["GET", "POST"]),
     Mount("/samples", StaticFiles(directory=SAMPLES_DIR, check_dir=False), name="samples"),
     Route("/api/session/{action:str}/{page_id:str}", session, methods=["POST"]),
-    Mount("/static", StaticFiles(directory=WEB_DIR / "static"), name="static"),
+    Mount("/static", _RevalidatedStatic(directory=WEB_DIR / "static"), name="static"),
 ]
 
 app = Starlette(routes=routes)

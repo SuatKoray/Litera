@@ -137,3 +137,35 @@ def test_bad_engine_rejected(base_url):
     ok, png = cv2.imencode(".png", render_text("abc"))
     status, data = _post_file(base_url + "/api/ocr", png.tobytes(), "a.png", {"engine": "magic"})
     assert status == 400 and data["error"]["code"] == "bad_engine"
+
+
+def test_static_files_are_revalidated(base_url):
+    with urllib.request.urlopen(base_url + "/static/app.css", timeout=10) as r:
+        assert r.headers.get("Cache-Control") == "no-cache"
+
+
+def test_feedback_saved_locally(base_url, tmp_path, monkeypatch):
+    import litera.server as server
+
+    monkeypatch.setattr(server, "FEEDBACK_DIR", tmp_path / "testler")
+    ok, jpg = cv2.imencode(".jpg", render_text("Yarın görüşürüz"))
+    status, data = _post_file(base_url + "/api/feedback", jpg.tobytes(), "photo.jpg",
+                              {"truth": "Yarın görüşürüz", "read": "Yarin gorusuruz", "engine": "neural"})
+    assert status == 200 and data["saved"]
+    folder = tmp_path / "testler"
+    assert (folder / f"{data['saved']}.txt").read_text(encoding="utf-8").strip() == "Yarın görüşürüz"
+    meta = json.loads((folder / f"{data['saved']}.json").read_text(encoding="utf-8"))
+    assert meta["read"] == "Yarin gorusuruz" and meta["client"] == "this computer"
+    assert cv2.imread(str(folder / f"{data['saved']}.jpg")) is not None
+
+
+def test_feedback_rejects_bad_input(base_url, tmp_path, monkeypatch):
+    import litera.server as server
+
+    monkeypatch.setattr(server, "FEEDBACK_DIR", tmp_path / "testler")
+    ok, jpg = cv2.imencode(".jpg", render_text("abc"))
+    status, data = _post_file(base_url + "/api/feedback", jpg.tobytes(), "a.jpg", {"truth": "   "})
+    assert status == 400 and data["error"]["code"] == "no_truth"
+    status, data = _post_file(base_url + "/api/feedback", b"<script>", "a.jpg", {"truth": "abc"})
+    assert status == 415
+    assert not (tmp_path / "testler").exists() or not any((tmp_path / "testler").iterdir())

@@ -9,6 +9,7 @@ venv/
 /runtime/
 /data/
 /results/
+/testler/
 
 # Build output (published on the Releases page)
 /Litera.exe
