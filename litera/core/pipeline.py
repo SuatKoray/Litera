@@ -234,6 +234,17 @@ def _auto_language(candidates: dict[str, np.ndarray], pre: PreprocessResult | No
     unsure = best.mean_conf < UNSURE_CONF or len(best.words) < 3
     settled = (unsure or script not in (None, "Latin")) and best.mean_conf < NEURAL_SKIP_CONF \
         and _neural_settles(neural_job)
+    neural_latin = settled and scripts.detect(neural_job.result().text)[0] == "Latin"
+    if neural_latin and script not in (None, "Latin"):
+        # OSD named another script but the network read real Latin words: the
+        # Latin model reads the page (no need to probe every writing system).
+        reread = _pmap(lambda kv: run_tesseract(kv[1], lang=usable_lang(DEFAULT_LANG), psm=psm, variant=kv[0]),
+                       candidates.items())
+        tried.extend(reread)
+        challenger = _best(reread)
+        if challenger.mean_conf > best.mean_conf:
+            best, script = challenger, "Latin"
+            image = candidates[best.variant]
     if (script not in (None, "Latin") or unsure) and not settled:
         view = _probe_view(image)
         langs = [best.lang, usable_lang(DEFAULT_LANG)]
@@ -259,7 +270,8 @@ def _auto_language(candidates: dict[str, np.ndarray], pre: PreprocessResult | No
 
     if script in CJK_SCRIPTS or best.lang in CJK_LANGS:
         return _try_languages(image, CJK_LANGS, best, psm, tried)
-    if script in (None, "Latin") and best.words and not settled:
+    # Refining the Latin language only matters if Tesseract's reading may be kept.
+    if script in (None, "Latin") and best.words and (not settled or best.mean_conf >= 75):
         best = _refine_latin(candidates, best, psm, tried)
     return best
 
