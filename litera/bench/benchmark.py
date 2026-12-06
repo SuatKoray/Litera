@@ -2,7 +2,7 @@
 Benchmark: how much does preprocessing help?
 
     python -m litera.bench.benchmark                  # synthetic scenarios
-    python -m litera.bench.benchmark --dir data/test  # your own labelled photos
+    python -m litera.bench.benchmark --dir testler    # photos reported as "read wrong" in the app
     python -m litera.bench.benchmark --json results/bench.json
 
 For your own photos, put the true text of every `photo.jpg` next to it in
@@ -16,10 +16,14 @@ import json
 import pathlib
 from collections import defaultdict
 
-import cv2
 
-from litera.core.metrics import accuracy, cer, wer
+import time
+
+from litera.core import scripts
+from litera.core.engines import run_tesseract, usable_lang
+from litera.core.metrics import accuracy, bag_f1, cer, wer
 from litera.core.pipeline import OcrOptions, run_ocr
+from litera.core.preprocess import load_image
 
 from .synth import SAMPLE_TEXT, available_fonts, render_text, scenarios
 
@@ -42,6 +46,72 @@ def evaluate(name: str, img, truth: str, lang: str = "auto") -> dict:
     }
 
 
+UNSPACED = {"Han", "Japanese", "Thai", "Lao", "Khmer", "Myanmar", "Tibetan"}
+
+
+def evaluate_labelled(name: str, img, truth: str, meta: dict, engine: str = "auto", lang: str = "auto") -> dict:
+    """One labelled image, read the way the app reads it. Scores text, writing system and language."""
+    t0 = time.perf_counter()
+    if engine == "baseline":
+        # What a plain Tesseract app does: the photo as it is, Turkish + English.
+        r = run_tesseract(img, lang=usable_lang("tur+eng"), psm=3)
+        out = {"text": r.text, "engine": "tesseract", "model": r.lang, "language": r.lang,
+               "script": scripts.detect(r.text)[0], "mean_confidence": r.mean_conf, "candidates": []}
+    else:
+        out = run_ocr(img, OcrOptions(lang=lang, engine=engine, include_images=False))
+    ms = round((time.perf_counter() - t0) * 1000)
+    script = meta.get("script")
+    chars = script in UNSPACED
+    ref, hyp = truth, out["text"]
+    if chars:  # spacing in unspaced scripts is not an error
+        ref, hyp = "".join(ref.split()), "".join(hyp.split())
+    return {
+        "case": name, "set": meta.get("set", ""), "condition": meta.get("condition", ""),
+        "accuracy": round(accuracy(ref, hyp), 1), "word_f1": round(bag_f1(truth, out["text"], chars), 1),
+        "engine": out["engine"], "model": out.get("model", ""), "language": out["language"],
+        "script": out.get("script"), "script_ok": None if not script else out.get("script") == script,
+        "language_ok": None if not meta.get("lang") else out["language"] == meta["lang"],
+        "confidence": out["mean_confidence"], "ms": ms, "text": out["text"],
+        "osd_script": (out.get("preprocess") or {}).get("script"), "inverted": (out.get("preprocess") or {}).get("inverted"),
+        "candidates": [[c["engine"], c["language"], c["mean_confidence"], c["word_count"]] for c in out.get("candidates", [])],
+    }
+
+
+def labelled_cases(folder: pathlib.Path):
+    """Images with <name>.txt (truth) and optionally <name>.json (set, condition, lang, script)."""
+    for p in sorted(folder.rglob("*")):
+        if p.suffix.lower() in IMAGE_EXT and p.with_suffix(".txt").exists():
+            meta_file = p.with_suffix(".json")
+            meta = json.loads(meta_file.read_text(encoding="utf-8")) if meta_file.exists() else {}
+            meta.setdefault("set", p.parent.name)
+            yield (str(p.relative_to(folder)).replace("\\", "/"), p,
+                   p.with_suffix(".txt").read_text(encoding="utf-8-sig"), meta)
+
+
+def summarize_labelled(rows: list[dict]) -> dict:
+    """Averages per set and per condition."""
+    def avg(items, key):
+        vals = [r[key] for r in items if r.get(key) is not None]
+        return round(sum(vals) / len(vals), 1) if vals else None
+
+    def rate(items, key):
+        vals = [r[key] for r in items if r.get(key) is not None]
+        return round(100 * sum(vals) / len(vals), 1) if vals else None
+
+    groups: dict[str, list] = defaultdict(list)
+    for r in rows:
+        groups[r["set"]].append(r)
+        groups[f'{r["set"]}/{r["condition"]}'].append(r)
+    table = {k: {"n": len(v), "accuracy": avg(v, "accuracy"), "word_f1": avg(v, "word_f1"),
+                 "script_ok": rate(v, "script_ok"), "language_ok": rate(v, "language_ok"),
+                 "neural_share": round(100 * sum(r["engine"] == "neural" for r in v) / len(v)),
+                 "ms": avg(v, "ms")} for k, v in sorted(groups.items())}
+    table["ALL"] = {"n": len(rows), "accuracy": avg(rows, "accuracy"), "word_f1": avg(rows, "word_f1"),
+                    "script_ok": rate(rows, "script_ok"), "language_ok": rate(rows, "language_ok"),
+                    "ms": avg(rows, "ms")}
+    return table
+
+
 def synthetic_cases():
     for font in available_fonts():
         base = render_text(SAMPLE_TEXT, font)
@@ -52,7 +122,8 @@ def synthetic_cases():
 def folder_cases(folder: pathlib.Path):
     for p in sorted(folder.rglob("*")):
         if p.suffix.lower() in IMAGE_EXT and p.with_suffix(".txt").exists():
-            yield str(p.relative_to(folder)), cv2.imread(str(p)), p.with_suffix(".txt").read_text(encoding="utf-8")
+            # load_image (not cv2.imread) so that folder names with Turkish letters work on Windows
+            yield str(p.relative_to(folder)), load_image(p.read_bytes()), p.with_suffix(".txt").read_text(encoding="utf-8-sig")
 
 
 def summarize(rows: list[dict]) -> None:
@@ -81,8 +152,19 @@ def main() -> None:
     ap.add_argument("--dir", type=pathlib.Path, help="folder of labelled photos")
     ap.add_argument("--lang", default="auto")
     ap.add_argument("--json", type=pathlib.Path, help="save rows as JSON")
+    ap.add_argument("--sets", type=pathlib.Path, help="folder of sets made by litera.bench.make_sets")
+    ap.add_argument("--engine", default="auto", choices=["auto", "classic", "neural", "baseline"])
     args = ap.parse_args()
 
+    if args.sets:
+        rows = [evaluate_labelled(name, load_image(path.read_bytes()), truth, meta, args.engine, args.lang)
+                for name, path, truth, meta in labelled_cases(args.sets)]
+        for k, v in summarize_labelled(rows).items():
+            print(f"{k:28} {v}")
+        if args.json:
+            args.json.parent.mkdir(parents=True, exist_ok=True)
+            args.json.write_text(json.dumps(rows, ensure_ascii=False, indent=2), encoding="utf-8")
+        return
     cases = folder_cases(args.dir) if args.dir else synthetic_cases()
     rows = [evaluate(name, img, truth, args.lang) for name, img, truth in cases]
     summarize(rows)

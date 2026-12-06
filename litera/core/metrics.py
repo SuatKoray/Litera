@@ -46,3 +46,34 @@ def wer(reference: str, hypothesis: str) -> float:
 def accuracy(reference: str, hypothesis: str) -> float:
     """Character accuracy in percent (100 - CER%), floored at 0."""
     return max(0.0, 1.0 - cer(reference, hypothesis)) * 100
+
+
+_EDGE_PUNCT = re.compile(r"^[\W_]+|[\W_]+$")
+
+
+def tokens(text: str, chars: bool = False) -> list[str]:
+    """Words without surrounding punctuation (NFKC, case kept), or letters for unspaced scripts."""
+    text = unicodedata.normalize("NFKC", text)
+    if chars:
+        return [ch for ch in text if ch.isalnum()]
+    return [w for w in (_EDGE_PUNCT.sub("", t) for t in text.split()) if w]
+
+
+def bag_f1(reference: str, hypothesis: str, chars: bool = False) -> float:
+    """
+    F1 of matching words (order ignored), in percent.
+
+    Reading order differs between OCR engines on multi-column pages and tables,
+    which makes CER punish correct text; this counts how many words were read
+    exactly right and how many extra words appeared.
+    """
+    from collections import Counter
+
+    ref, hyp = Counter(tokens(reference, chars)), Counter(tokens(hypothesis, chars))
+    if not ref and not hyp:
+        return 100.0
+    match = sum((ref & hyp).values())
+    if not match:
+        return 0.0
+    p, r = match / sum(hyp.values()), match / sum(ref.values())
+    return 200 * p * r / (p + r)
