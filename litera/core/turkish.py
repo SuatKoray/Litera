@@ -52,16 +52,31 @@ def _lexicon() -> tuple[frozenset[str], dict[str, str]]:
             words = frozenset(f.read().split())
     except OSError:
         return frozenset(), {}
-    # folded form -> its spelling with Turkish letters, when there is exactly one
-    # (the unaccented spelling itself is often in the list too and is ignored).
-    spellings: dict[str, str | None] = {}
+    # folded form -> its spelling with Turkish letters.
+    #   unique: the only Turkish spelling of that form;
+    #   best:   among several, the one that follows vowel harmony (then the one
+    #           with the most Turkish letters). The list, built from web text,
+    #           also holds half-accented forms ("çalismada" next to "çalışmada").
+    variants: dict[str, list[str]] = {}
     for w in words:
         key = fold(w)
-        if key == w:
+        if key != w:
+            variants.setdefault(key, []).append(w)
+    unique: dict[str, str] = {}
+    best: dict[str, str] = {}
+    for key, forms in variants.items():
+        if len(forms) == 1:
+            unique[key] = best[key] = forms[0]
             continue
-        spellings[key] = w if key not in spellings else None
-    unique = {k: v for k, v in spellings.items() if v is not None}
+        ranked = sorted(forms, key=lambda f: (_disharmony(f), -_turkish_count(f)))
+        a, b = ranked[0], ranked[1]
+        if (_disharmony(a), -_turkish_count(a)) < (_disharmony(b), -_turkish_count(b)):
+            best[key] = a
+    _BEST.update(best)
     return words, unique
+
+
+_BEST: dict[str, str] = {}
 
 
 def available() -> bool:
@@ -81,6 +96,10 @@ def _harmonize(stem: str, suffix: str) -> str:
             last = ch
         out.append(ch)
     return "".join(out)
+
+
+def _turkish_count(word: str) -> int:
+    return sum(ch in "çğıöşü" for ch in word)
 
 
 def _disharmony(word: str) -> int:
@@ -113,11 +132,20 @@ def restore_word(word: str) -> str:
         # Switch only when the Turkish spelling is unambiguous and follows vowel
         # harmony better; real pairs such as kas / kaş stay as written.
         variant = unique.get(key)
-        if not (variant and variant != low and _disharmony(variant) < _disharmony(low)):
+        better = variant and variant != low and _disharmony(variant) < _disharmony(low)
+        if not better:
+            # Half-accented ("çalismada": the reader knew ç, missed ı ş) or badly
+            # out of harmony ("calismalar"): the best Turkish spelling is meant.
+            variant = _BEST.get(key)
+            partial = _turkish_count(low) > 0
+            better = variant and variant != low and (
+                (partial and (_disharmony(variant), -_turkish_count(variant)) < (_disharmony(low), -_turkish_count(low)))
+                or (_disharmony(low) >= 2 and _disharmony(variant) == 0))
+        if not better:
             return word
         restored = variant
     if restored is None:
-        restored = unique.get(key)
+        restored = unique.get(key) or _BEST.get(key)
     if restored is None:
         # Longest known stem, then vowel harmony for the rest.
         for cut in range(len(key) - 1, MIN_STEM - 1, -1):

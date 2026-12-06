@@ -225,6 +225,9 @@ POPULAR = ["tur+eng", "tur", "eng", "deu", "fra", "spa", "ita", "rus", "ara", "f
 
 
 NEURAL_NAMES = {
+    "multi": ("Multilingual (neural)", "Çok dilli (yapay zekâ)"),
+    "th": ("Thai (neural)", "Tayca (yapay zekâ)"),
+    "el": ("Greek (neural)", "Yunanca (yapay zekâ)"),
     "tr": ("Turkish (neural)", "Türkçe (yapay zekâ)"),
     "de": ("German (neural)", "Almanca (yapay zekâ)"),
     "fr": ("French (neural)", "Fransızca (yapay zekâ)"),
