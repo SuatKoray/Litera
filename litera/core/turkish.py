@@ -119,28 +119,39 @@ PREFER = {fold(w): w for w in """
     """.split()}
 
 
-def restore_word(word: str) -> str:
-    """Turkish spelling of one word, or the word unchanged."""
+def restore_word(word: str, keep_known: bool = False) -> str:
+    """
+    Turkish spelling of one word, or the word unchanged. With keep_known, words
+    in the word list are never changed (for readers that rarely drop letters).
+    """
     words, unique = _lexicon()
     if not words or len(word) < 2:
         return word
     low = lower_tr(word)
+    if keep_known and low in words:
+        return word
     key = fold(low)
     restored = PREFER.get(key) if key in PREFER and PREFER[key] != low else None
     if restored is None and low in words:
         # The word list also contains common unaccented spellings ("yarin").
         # Switch only when the Turkish spelling is unambiguous and follows vowel
         # harmony better; real pairs such as kas / kaş stay as written.
-        variant = unique.get(key)
-        better = variant and variant != low and _disharmony(variant) < _disharmony(low)
-        if not better:
-            # Half-accented ("çalismada": the reader knew ç, missed ı ş) or badly
-            # out of harmony ("calismalar"): the best Turkish spelling is meant.
-            variant = _BEST.get(key)
-            partial = _turkish_count(low) > 0
-            better = variant and variant != low and (
-                (partial and (_disharmony(variant), -_turkish_count(variant)) < (_disharmony(low), -_turkish_count(low)))
-                or (_disharmony(low) >= 2 and _disharmony(variant) == 0))
+        # A valid-looking word changes only when it is badly out of vowel harmony
+        # ("calismalar", half-accented "çalismada") and a harmonious Turkish
+        # spelling exists. One switch is not enough evidence: loanwords and names
+        # have it (aktif, kalite, Ali); frequent short cases are in PREFER.
+        variant = unique.get(key) or _BEST.get(key)
+        better = variant and variant != low and _disharmony(low) >= 2 and _disharmony(variant) == 0
+        if not better and _disharmony(low) == 1:
+            # A harmonious stem of 4+ letters with a suffix that breaks harmony
+            # ("unutma" + "yin"): the harmonised form, if it is a known word.
+            for cut in range(len(low) - 1, 3, -1):
+                stem = low[:cut]
+                if stem in words and _disharmony(stem) == 0:
+                    candidate = stem + _harmonize(stem, low[cut:])
+                    if candidate != low and candidate in words and _disharmony(candidate) == 0:
+                        variant, better = candidate, True
+                    break
         if not better:
             return word
         restored = variant
@@ -163,8 +174,8 @@ def restore_word(word: str) -> str:
     return restored
 
 
-def restore(text: str) -> str:
+def restore(text: str, keep_known: bool = False) -> str:
     """Restore Turkish letters in every word of `text`, keeping everything else."""
     if not available():
         return text
-    return _WORD.sub(lambda m: restore_word(m.group(0)), text)
+    return _WORD.sub(lambda m: restore_word(m.group(0), keep_known), text)

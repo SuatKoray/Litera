@@ -36,6 +36,7 @@ UNSURE_CONF = 70.0       # below this, OSD's "no script" verdict is double-check
 STRONG_GUESS = 1.5       # language-ID evidence at which a guessed model is trusted
 GUESS_TOLERANCE = 0.85   # ...as long as its OCR score is within 15% of the first pass
 SHORT_TEXT_WORDS = 40    # short texts are also read as a single block
+LARGE_PAGE = 2_500_000   # pixels above which decisions are made on a part of the page
 CJK_SCRIPTS = {"Han", "Japanese", "Katakana", "Hiragana"}
 CJK_LANGS = ["jpn", "chi_sim", "chi_tra"]
 # Writing systems tried when OSD cannot tell (too little text, connected scripts).
@@ -137,15 +138,15 @@ def _plausible(text: str) -> bool:
     return Counter(letters).most_common(1)[0][1] / len(letters) <= 0.3
 
 
-def _probe_view(img: np.ndarray, side: int = 1100) -> np.ndarray:
+def _probe_window(img: np.ndarray, side: int = 1100) -> tuple[int, int, int, int]:
     """
-    A part of the page to compare language models on: the whole image when it
-    is small, otherwise the full-resolution window with the most ink (shrinking
-    a page would make its print too small to read).
+    (y, x, height, width) of a part of the page to make decisions on: the whole
+    image when it is small, otherwise the full-resolution window with the most
+    ink (shrinking a page would make its print too small to read).
     """
     h, w = img.shape[:2]
     if max(h, w) <= side * 1.3:
-        return img
+        return 0, 0, h, w
     ch, cw = min(h, side), min(w, side)
     f = 8
     small = cv2.resize(img, (max(1, w // f), max(1, h // f)), interpolation=cv2.INTER_AREA).astype(np.float32)
@@ -154,8 +155,12 @@ def _probe_view(img: np.ndarray, side: int = 1100) -> np.ndarray:
     sh, sw = max(1, ch // f), max(1, cw // f)
     sums = integral[sh:, sw:] - integral[:-sh, sw:] - integral[sh:, :-sw] + integral[:-sh, :-sw]
     y, x = np.unravel_index(int(np.argmax(sums)), sums.shape)
-    y, x = min(y * f, h - ch), min(x * f, w - cw)
-    return img[y:y + ch, x:x + cw]
+    return min(y * f, h - ch), min(x * f, w - cw), ch, cw
+
+
+def _probe_view(img: np.ndarray, side: int = 1100) -> np.ndarray:
+    y, x, h, w = _probe_window(img, side)
+    return img[y:y + h, x:x + w]
 
 
 def _rotation_helps(rotated: np.ndarray, original: np.ndarray, script: str | None) -> bool:
@@ -647,7 +652,8 @@ def _turkish_tesseract(result: OcrOutput, auto: bool) -> OcrOutput:
         top = latin_scores(result.text).most_common(1)
         if not top or top[0][0] not in ("tur", "aze"):
             return result
-    words = [Word(turkish.restore(w.text), w.conf, w.x, w.y, w.w, w.h, w.line_id) for w in result.words]
+    words = [Word(turkish.restore(w.text, keep_known=True), w.conf, w.x, w.y, w.w, w.h, w.line_id)
+             for w in result.words]
     if all(a.text == b.text for a, b in zip(words, result.words)):
         return result
     return OcrOutput(result.engine, result.variant, result.lang, compose_text(words), words, result.mean_conf)
@@ -732,7 +738,19 @@ def read_page(img: np.ndarray, opts: OcrOptions) -> dict:
         neural_job = _POOL.submit(neural.run_neural, colour, pre.script if pre else None, view, False)
 
     if opts.engine != "neural":
-        if auto:
+        if auto and candidates[view].size > LARGE_PAGE:
+            # A full page: language and image variant are decided on its inkiest
+            # part, then the page is read once per the two best variants. Same
+            # decisions, a fraction of the Tesseract runs.
+            y, x, h, w = _probe_window(candidates[view])
+            crops = {k: v[y:y + h, x:x + w] for k, v in candidates.items()}
+            decided = _auto_language(crops, pre, opts.psm, results, neural_job)
+            ranked = sorted(candidates, key=lambda k: k != decided.variant)[:2]
+            finals = _pmap(lambda k: run_tesseract(candidates[k], lang=decided.lang, psm=opts.psm, variant=k),
+                           ranked)
+            results.extend(finals)
+            best = _refine_layout(candidates, _best(finals), opts.psm, results)
+        elif auto:
             best = _auto_language(candidates, pre, opts.psm, results, neural_job)
             best = _refine_layout(candidates, best, opts.psm, results)
         else:
