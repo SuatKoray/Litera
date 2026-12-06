@@ -257,3 +257,129 @@ def test_restore_turkish_letters_from_tesseract(base):
     restored = _restore_letters(fake, gray)
     assert accuracy(SAMPLE_TEXT, restored.text) > accuracy(SAMPLE_TEXT, fake.text) + 5
     assert "işleme" in restored.text and "yazıları" in restored.text
+
+
+def test_neural_layout_rows_and_paragraphs():
+    from litera.core.neural import layout_lines
+
+    items = [  # (x0, y0, x1, y1, text, score), deliberately out of order
+        (220, 12, 400, 40, "dünya", 0.97),
+        (10, 10, 200, 40, "Merhaba", 0.99),
+        (10, 50, 300, 80, "ikinci satır", 0.9),
+        (10, 160, 260, 190, "yeni paragraf", 0.8),
+    ]
+    out = layout_lines(items, "neural/multi", "light")
+    assert out.text == "Merhaba dünya\nikinci satır\n\nyeni paragraf"
+    assert out.engine == "neural" and len(out.words) == 4
+
+
+def test_compose_text_keeps_paragraphs():
+    from litera.core.engines import Word
+    from litera.core.pipeline import compose_text
+
+    words = [Word("a", 90, 0, 0, 1, 1, "1.1.1"), Word("b", 90, 0, 0, 1, 1, "1.1.1"),
+             Word("c", 90, 0, 0, 1, 1, "1.1.2"), Word("d", 90, 0, 0, 1, 1, "1.2.3")]
+    assert compose_text(words) == "a b\nc\n\nd"
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("Bugün hava çok güzel ve biz de dışarı çıkacağız", "tur"),
+    ("The quick brown fox jumps over the lazy dog and the cat", "eng"),
+    ("Привет, как дела? Это проверка.", "rus"),
+    ("日本語のテキストです", "jpn"),
+    ("한국어 텍스트입니다", "kor"),
+])
+def test_neural_reading_gets_a_language_name(text, expected):
+    from litera.core.engines import OcrOutput
+    from litera.core.pipeline import _name_language
+
+    out = _name_language(OcrOutput("neural", "light", "neural/multi", text, [], 95.0), None)
+    assert out.lang == expected
+    assert display_name(out.lang, "tr")
+
+
+def test_neural_language_respects_explicit_choice():
+    from litera.core.engines import OcrOutput
+    from litera.core.pipeline import _name_language
+
+    out = _name_language(OcrOutput("neural", "light", "neural/multi", "hello there", [], 95.0), "deu")
+    assert out.lang == "deu"
+
+
+@pytest.mark.parametrize("text, script", [
+    ("Merhaba dünya", "Latin"), ("Привет мир", "Cyrillic"), ("Γειά σου κόσμε", "Greek"),
+    ("مرحبا بالعالم", "Arabic"), ("שלום עולם", "Hebrew"), ("नमस्ते दुनिया", "Devanagari"),
+    ("สวัสดีชาวโลก", "Thai"), ("გამარჯობა", "Georgian"), ("Բարեւ աշխարհ", "Armenian"),
+    ("你好世界", "Han"), ("こんにちは世界", "Japanese"), ("안녕하세요", "Hangul"), ("1234 !?", None),
+])
+def test_writing_system_detection(text, script):
+    from litera.core import scripts
+
+    assert scripts.detect(text)[0] == script
+
+
+@pytest.mark.parametrize("text, model, expected", [
+    ("Bugün hava çok güzel ve biz de dışarı çıkacağız", "tur+eng", "tur"),
+    ("Усі люди народжуються вільними і рівними", "rus+ukr", "ukr"),
+    ("Все люди рождаются свободными и равными", "rus+ukr", "rus"),
+    ("این یک آزمایش است و پایان", "ara+fas", "fas"),
+    ("Alle Menschen sind frei", "deu", "deu"),
+])
+def test_language_identified_from_text(text, model, expected):
+    from litera.core import scripts
+    from litera.core.pipeline import identify_language
+
+    assert identify_language(text, model, scripts.detect(text)[0]) == expected
+
+
+@pytest.mark.parametrize("joined, expected", [
+    ("Yazarlarbukoşulların", "Yazarlar bu koşulların"),
+    ("hedeflerdoğrultusunda", "hedefler doğrultusunda"),
+    ("dikkatedilmesi", "dikkat edilmesi"),
+    ("merhabadünya", "merhaba dünya"),
+    ("kitaplarımızdakiler", "kitaplarımızdakiler"),     # one inflected word: not split
+    ("karşılaştırılmıştır", "karşılaştırılmıştır"),
+    ("değerlendirilmiştir", "değerlendirilmiştir"),
+])
+def test_lost_word_gaps_are_restored(joined, expected):
+    from litera.core.wordsplit import split_text
+
+    assert split_text(joined, "tur") == expected
+
+
+def test_english_word_gaps():
+    from litera.core.wordsplit import evidence, split_text
+
+    assert split_text("Sendtheslidesto everyone", "eng") == "Send the slides to everyone"
+    assert split_text("photographs", "eng") == "photographs"
+    assert evidence("Please bring two copies of the finalreport") == "eng"
+    assert evidence("Sendtheslidesto everyoneby") is None  # no evidence: nothing is split
+
+
+def test_cjk_noise_removed_from_latin_text():
+    from litera.core.pipeline import _latin_cleanup
+
+    assert _latin_cleanup("önle一 mektedir。 tamam") == "önle- mektedir. tamam"
+    assert _latin_cleanup("x 日本 y") == "x 日本 y"  # real CJK words stay
+
+
+def test_dim_photo_of_white_paper_is_not_inverted():
+    from litera.bench import camera
+
+    font = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
+    if not __import__("os").path.exists(font):
+        pytest.skip("font not available")
+    rng = np.random.default_rng(7)
+    photo = camera.printed_photo("Merhaba dünya, bu bir deneme.\nIşık az ama yazı okunmalı.", font, rng,
+                                 condition="dim")
+    assert not pp.is_dark_background(pp.to_gray_contrast(pp.normalize_size(photo)))
+    assert pp.is_dark_background(pp.to_gray_contrast(dark_mode(render_text(SAMPLE_TEXT))))
+
+
+def test_probe_view_keeps_print_at_full_size():
+    from litera.core.pipeline import _probe_view
+
+    page = np.full((3000, 2000), 255, np.uint8)
+    cv2.putText(page, "TEXT HERE", (900, 2000), cv2.FONT_HERSHEY_SIMPLEX, 3, 0, 6)
+    view = _probe_view(page)
+    assert view.shape == (1100, 1100) and view.min() == 0  # the window with the ink, not a shrunk page

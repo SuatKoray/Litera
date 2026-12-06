@@ -12,8 +12,11 @@ all three and keeping the most confident result is more robust than any one.
 from __future__ import annotations
 
 import base64
+from collections import Counter
+import os
 import re
 import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 
 import cv2
@@ -23,9 +26,9 @@ from .documents import load_pages
 from .engines import (OcrOutput, Word, detect_orientation, installed_languages, is_installed,
                       lang_for_script, run_tesseract, usable_lang)
 from .langid import latin_scores
-from . import neural, turkish
-from .languages import DEFAULT_LANG, display_name
-from .preprocess import PreprocessResult, load_image, normalize_size, preprocess
+from . import neural, scripts, turkish, wordsplit
+from .languages import DEFAULT_LANG, OSD_SCRIPT_TO_LANG, display_name
+from .preprocess import PreprocessResult, brighten_colour, load_image, normalize_size, preprocess
 
 AUTO = "auto"
 DEFAULT_MARGIN = 1.02    # another model must beat Turkish+English by 2% to replace it
@@ -36,11 +39,21 @@ SHORT_TEXT_WORDS = 40    # short texts are also read as a single block
 CJK_SCRIPTS = {"Han", "Japanese", "Katakana", "Hiragana"}
 CJK_LANGS = ["jpn", "chi_sim", "chi_tra"]
 # Writing systems tried when OSD cannot tell (too little text, connected scripts).
+# Thai, Bengali, Tamil and Ethiopic are left out: OSD recognises them reliably, and
+# their models give confident nonsense on handwriting in other scripts.
 PROBE_SCRIPTS = ["Arabic", "Devanagari", "Cyrillic", "Han", "Japanese", "Hangul", "Greek",
-                 "Hebrew", "Thai", "Bengali", "Tamil", "Georgian", "Armenian", "Ethiopic"]
+                 "Hebrew", "Georgian", "Armenian"]
 
 
 ENGINES = ("auto", "classic", "neural")
+
+# Tesseract runs as separate processes, so candidate images and language checks
+# can be read in parallel; the neural engine reads alongside them.
+_POOL = ThreadPoolExecutor(max_workers=max(3, min(8, (os.cpu_count() or 4))), thread_name_prefix="ocr")
+
+
+def _pmap(fn, items):
+    return list(_POOL.map(fn, items))
 NEURAL_SKIP_CONF = 90.0  # Tesseract this confident on printed text: no need for the neural engine
 NEURAL_MARGIN = 2.0      # otherwise the more confident engine wins; ties go to Tesseract
 
@@ -112,49 +125,128 @@ def _try_languages(image: np.ndarray, langs: list[str], current: OcrOutput, psm:
     return best
 
 
+def _plausible(text: str) -> bool:
+    """
+    Could this be real text? A model of the wrong writing system often repeats
+    one letter over and over (Armenian read as Thai: "นนเนพนท"). In real text of
+    any script no single letter makes up more than about a fifth of the letters.
+    """
+    letters = [ch for ch in text if ch.isalpha()]
+    if len(letters) < 15:
+        return True
+    return Counter(letters).most_common(1)[0][1] / len(letters) <= 0.3
+
+
+def _probe_view(img: np.ndarray, side: int = 1100) -> np.ndarray:
+    """
+    A part of the page to compare language models on: the whole image when it
+    is small, otherwise the full-resolution window with the most ink (shrinking
+    a page would make its print too small to read).
+    """
+    h, w = img.shape[:2]
+    if max(h, w) <= side * 1.3:
+        return img
+    ch, cw = min(h, side), min(w, side)
+    f = 8
+    small = cv2.resize(img, (max(1, w // f), max(1, h // f)), interpolation=cv2.INTER_AREA).astype(np.float32)
+    ink = (small < cv2.GaussianBlur(small, (0, 0), 6) - 10).astype(np.float32)
+    integral = cv2.integral(ink)
+    sh, sw = max(1, ch // f), max(1, cw // f)
+    sums = integral[sh:, sw:] - integral[:-sh, sw:] - integral[sh:, :-sw] + integral[:-sh, :-sw]
+    y, x = np.unravel_index(int(np.argmax(sums)), sums.shape)
+    y, x = min(y * f, h - ch), min(x * f, w - cw)
+    return img[y:y + ch, x:x + cw]
+
+
+def _rotation_helps(rotated: np.ndarray, original: np.ndarray, script: str | None) -> bool:
+    """Is the page really easier to read turned? Both are read; OSD wins unless clearly worse."""
+    lang = (lang_for_script(script) if script else None) or usable_lang(DEFAULT_LANG)
+    turned, as_is = _pmap(lambda im: run_tesseract(_probe_view(im), lang=lang, psm=3), [rotated, original])
+    if len(as_is.words) < 3 and len(turned.words) >= 3:
+        return True
+    if max(turned.mean_conf, as_is.mean_conf) < 60:
+        return False  # neither way reads well (handwriting, poor light): most photos are taken upright
+    return turned.mean_conf + 5 >= as_is.mean_conf
+
+
+def _script_of_lang(lang: str) -> str | None:
+    for script in OSD_SCRIPT_TO_LANG:
+        if lang_for_script(script) == lang:
+            return script
+    return "Latin" if lang == usable_lang(DEFAULT_LANG) else None
+
+
+def _neural_settles(job, wait: float = 2.0) -> bool:
+    """
+    Is the neural reading (running in parallel) ready, very confident and made
+    of real words in Latin, Chinese or Japanese? Then Tesseract need not probe
+    other writing systems or refine its language: the network's reading will
+    be chosen. Waits briefly for it, as probing would take longer.
+    """
+    if job is None:
+        return False
+    try:
+        n = job.result(timeout=wait)
+    except Exception:  # noqa: BLE001  (timeout or failure: decide without it)
+        return False
+    if n is None or not n.words or n.mean_conf < 92:
+        return False
+    script = scripts.detect(n.text)[0]
+    if script == "Latin":
+        return wordsplit.word_share(n.text) >= 0.5 or max(latin_scores(n.text).values(), default=0) >= 3
+    return script in ("Han", "Japanese")
+
+
 def _auto_language(candidates: dict[str, np.ndarray], pre: PreprocessResult | None, psm: int,
-                   tried: list[OcrOutput]) -> OcrOutput:
+                   tried: list[OcrOutput], neural_job=None) -> OcrOutput:
     """
     Automatic language choice:
-      1. OSD named a script -> read with that script's languages.
-      2. Han / Japanese     -> Japanese and both Chinese models compete.
-      3. No script, or weak -> probe the common writing systems on a small copy.
-      4. Latin              -> guess the language from the first pass, re-read
-                               with the top guesses, keep the most confident.
+      1. OSD names a script -> read with that script's languages.
+      2. The writing system is verified: OSD misjudges small print, photos and
+         handwriting (Turkish pages taken for Cyrillic or Arabic). Unless the
+         first reading is Latin and confident, a part of the page is also read
+         with the default Latin model (and, when unsure, with every common
+         writing system); a clearly more confident model takes over.
+      3. Han / Japanese -> Japanese and both Chinese models compete.
+      4. Latin -> guess the language from the text, re-read with the top
+         guesses, keep the most confident.
     """
     script = pre.script if pre is not None else None
     first_lang = (lang_for_script(script) if script else None) or usable_lang(DEFAULT_LANG)
-    results = [run_tesseract(im, lang=first_lang, psm=psm, variant=name) for name, im in candidates.items()]
+    results = _pmap(lambda kv: run_tesseract(kv[1], lang=first_lang, psm=psm, variant=kv[0]), candidates.items())
     tried.extend(results)
     best = _best(results)
     image = candidates[best.variant]
 
-    if script in CJK_SCRIPTS:
+    unsure = best.mean_conf < UNSURE_CONF or len(best.words) < 3
+    settled = (unsure or script not in (None, "Latin")) and best.mean_conf < NEURAL_SKIP_CONF \
+        and _neural_settles(neural_job)
+    if (script not in (None, "Latin") or unsure) and not settled:
+        view = _probe_view(image)
+        langs = [best.lang, usable_lang(DEFAULT_LANG)]
+        if unsure:
+            langs += [lang_for_script(n) for n in PROBE_SCRIPTS]
+        langs = list(dict.fromkeys(l for l in langs if l))
+        probes = _pmap(lambda lang: run_tesseract(view, lang=lang, psm=psm, variant=best.variant), langs)
+        tried.extend(probes[1:])
+        current = probes[0]
+        # Mean confidence, not the usual score: a wrong script model turns one
+        # word into many one-letter "words", which inflates a count-based score.
+        viable = [r for r in probes if len(r.words) >= 2 and _plausible(r.text)]
+        winner = max(viable, key=lambda r: r.mean_conf) if viable else current
+        margin = 8 if current.mean_conf >= 60 else 5
+        if winner.lang != best.lang and winner.mean_conf > current.mean_conf + margin:
+            reread = _pmap(lambda kv: run_tesseract(kv[1], lang=winner.lang, psm=psm, variant=kv[0]),
+                           candidates.items())
+            tried.extend(reread)
+            challenger = _best(reread)
+            if challenger.mean_conf > best.mean_conf + 5 or challenger.score > best.score:
+                best, script = challenger, _script_of_lang(winner.lang)
+                image = candidates[best.variant]
+
+    if script in CJK_SCRIPTS or best.lang in CJK_LANGS:
         return _try_languages(image, CJK_LANGS, best, psm, tried)
-
-    if script is None and (best.mean_conf < UNSURE_CONF or len(best.words) < 3):
-        small = _downscale(image)
-        probes = []
-        for name in PROBE_SCRIPTS:
-            lang = lang_for_script(name)
-            if lang:
-                r = run_tesseract(small, lang=lang, psm=psm, variant=best.variant)
-                tried.append(r)
-                probes.append(r)
-        probes = [r for r in probes if len(r.words) >= 2]
-        if probes:
-            # Mean confidence, not the usual score: a wrong script model turns one
-            # word into many one-letter "words", which inflates a count-based score.
-            winner = max(probes, key=lambda r: r.mean_conf)
-            baseline = run_tesseract(small, lang=best.lang, psm=psm, variant=best.variant)
-            if winner.mean_conf > baseline.mean_conf + 10:
-                best = _best([best, run_tesseract(image, lang=winner.lang, psm=psm, variant=best.variant)])
-                tried.append(best)
-                if best.lang in CJK_LANGS:
-                    return _try_languages(image, CJK_LANGS, best, psm, tried)
-                return best
-
-    if script in (None, "Latin") and best.words:
+    if script in (None, "Latin") and best.words and not settled:
         best = _refine_latin(candidates, best, psm, tried)
     return best
 
@@ -182,7 +274,7 @@ def _refine_latin(candidates: dict[str, np.ndarray], first: OcrOutput, psm: int,
     better: list[OcrOutput] = []
     for i, lang in enumerate(ranked):
         images = candidates.items() if i == 0 else [(first.variant, candidates[first.variant])]
-        readings = [run_tesseract(im, lang=lang, psm=psm, variant=name) for name, im in images]
+        readings = _pmap(lambda kv, lang=lang: run_tesseract(kv[1], lang=lang, psm=psm, variant=kv[0]), list(images))
         tried.extend(readings)
         r = _best(readings)
         evidence = latin_scores(r.text).get(lang, 0.0)
@@ -241,6 +333,13 @@ def _choose_engine(classic: OcrOutput | None, neural_out: OcrOutput | None) -> O
         return classic
     if classic is None or not classic.words:
         return neural_out
+    # Coverage: a confident Tesseract reading that found only part of the text
+    # (one line of three, typical for right-to-left and coloured text) loses to
+    # a confident neural reading of all of it.
+    def letters(r: OcrOutput) -> int:
+        return sum(ch.isalnum() for ch in r.text)
+    if neural_out.mean_conf >= 85 and letters(neural_out) >= 1.6 * letters(classic) + 10:
+        return neural_out
     if classic.mean_conf >= NEURAL_SKIP_CONF and len(classic.words) >= 3:
         return classic
     # Measured on Windows with handwriting-style and printed fonts: whenever
@@ -263,12 +362,8 @@ def _confident_only(result: OcrOutput, min_conf: float = 55) -> OcrOutput:
     """
     kept = [w for w in result.words
             if w.conf >= min_conf and not _PUNCT_ONLY.match(w.text) and (len(w.text) > 2 or w.conf >= 80)]
-    lines: dict[str, list[str]] = {}
-    for w in kept:
-        lines.setdefault(w.line_id, []).append(w.text)
     mean = float(np.mean([w.conf for w in kept])) if kept else 0.0
-    return OcrOutput(result.engine, result.variant, result.lang, "\n".join(" ".join(t) for t in lines.values()),
-                     kept, round(mean, 1))
+    return OcrOutput(result.engine, result.variant, result.lang, compose_text(kept), kept, round(mean, 1))
 
 
 _FOLD = str.maketrans("ıİşŞğĞçÇöÖüÜâÂîÎûÛ", "iIsSgGcCoOuUaAiIuU")
@@ -281,16 +376,66 @@ def _fold(word: str) -> str:
     return _EDGE_PUNCT.sub("", word).translate(_FOLD).casefold()
 
 
+def compose_text(words: list[Word]) -> str:
+    """Words -> text: one line per line id, a blank line between paragraphs ("block.par.line")."""
+    lines: dict[str, list[str]] = {}
+    for w in words:
+        lines.setdefault(w.line_id, []).append(w.text)
+    out: list[str] = []
+    prev_par = None
+    for line_id, parts in lines.items():
+        par = line_id.rsplit(".", 1)[0]
+        if prev_par is not None and par != prev_par:
+            out.append("")
+        out.append(" ".join(parts))
+        prev_par = par
+    return "\n".join(out).strip()
+
+
+def _match_script(classic: OcrOutput | None, n: OcrOutput | None, colour: np.ndarray,
+                  view: str) -> OcrOutput | None:
+    """
+    Keep the neural reading only if it is in the writing system the page is in.
+
+    The multilingual network knows Latin, Greek, Chinese and Japanese. Shown
+    Armenian or Georgian it still "reads" something, in Latin letters and with
+    a confident score. When Tesseract read the page confidently in another
+    writing system, the network gets a second chance with a model made for
+    that script (Cyrillic, Arabic, Korean, Thai, Devanagari, ...); if there is
+    none, its reading is dropped.
+    """
+    if classic is None or n is None or classic.mean_conf < 35:
+        return n
+    s_classic, share, _ = scripts.detect(classic.text)
+    s_neural = scripts.detect(n.text)[0]
+    if not s_classic or s_classic == s_neural or share < 0.6 or s_classic in ("Latin", "Han", "Japanese"):
+        return n
+    # The network read real words in Latin letters while Tesseract is only moderately
+    # sure of another script: the page is Latin (OSD is often fooled by handwriting).
+    real_words = s_neural == "Latin" and (wordsplit.word_share(n.text) >= 0.35
+                                          or max(latin_scores(n.text).values(), default=0) >= 3)
+    if real_words and n.mean_conf >= 80 and classic.mean_conf < 80:
+        return n
+    dedicated = neural.dedicated_models(s_classic)
+    if dedicated:
+        own = neural.run_neural(colour, variant=view, models=dedicated)
+        if own is not None and (own.mean_conf >= 60 or not real_words):
+            return own
+    if s_classic in neural.READABLE or real_words:
+        return n
+    return None
+
+
 def _restore_letters(neural_out: OcrOutput, image: np.ndarray, psm_lang: str | None = None) -> OcrOutput:
     """
     Put back letters the neural recogniser does not know.
 
-    The neural model reads handwriting far better than Tesseract, but its
-    character set lacks letters such as ı, ş and ğ ("Yarin" instead of
-    "Yarın"). Each line it found is cropped and also read by Tesseract with
-    the language's dictionary. Where both readings are the same word apart
-    from those letters, Tesseract's spelling is used; everything else keeps
-    the neural reading.
+    The neural model reads handwriting far better than Tesseract, but it often
+    takes a dotless ı for i ("Yarin" instead of "Yarın"). Each line it found
+    is cropped and also read by Tesseract with the language's dictionary.
+    Where both readings are the same word apart from such letters, Tesseract's
+    spelling is used; everything else keeps the neural reading. The crops are
+    read in parallel.
     """
     gray = image if image.ndim == 2 else cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
     lang = psm_lang
@@ -299,18 +444,22 @@ def _restore_letters(neural_out: OcrOutput, image: np.ndarray, psm_lang: str | N
         top = scores.most_common(1)
         lang = top[0][0] if top and top[0][1] >= STRONG_GUESS and is_installed(top[0][0]) else usable_lang(DEFAULT_LANG)
     h_img, w_img = gray.shape[:2]
-    changed = False
-    new_words: list[Word] = []
-    for w in neural_out.words[:MAX_RESTORE_LINES]:
+
+    def crop_read(w: Word) -> list[str]:
         pad = max(4, w.h // 4)
         crop = gray[max(0, w.y - pad):min(h_img, w.y + w.h + pad), max(0, w.x - pad):min(w_img, w.x + w.w + pad)]
         if crop.size == 0:
-            new_words.append(w)
-            continue
+            return []
         if crop.shape[0] < 48:
             crop = cv2.resize(crop, None, fx=48 / crop.shape[0], fy=48 / crop.shape[0], interpolation=cv2.INTER_CUBIC)
-        tess_tokens = run_tesseract(crop, lang=lang, psm=7).text.split()
-        pool = {}
+        return run_tesseract(crop, lang=lang, psm=7).text.split()
+
+    head = neural_out.words[:MAX_RESTORE_LINES]
+    readings = _pmap(crop_read, head)
+    changed = False
+    new_words: list[Word] = []
+    for w, tess_tokens in zip(head, readings):
+        pool: dict[str, list[str]] = {}
         for tok in tess_tokens:
             pool.setdefault(_fold(tok), []).append(tok)
         out_tokens = []
@@ -328,11 +477,83 @@ def _restore_letters(neural_out: OcrOutput, image: np.ndarray, psm_lang: str | N
     new_words += neural_out.words[MAX_RESTORE_LINES:]
     if not changed:
         return neural_out
-    lines: dict[str, list[str]] = {}
-    for w in new_words:
-        lines.setdefault(w.line_id, []).append(w.text)
-    text = "\n".join(" ".join(t) for t in lines.values())
-    return OcrOutput(neural_out.engine, neural_out.variant, neural_out.lang, text, new_words, neural_out.mean_conf)
+    return OcrOutput(neural_out.engine, neural_out.variant, neural_out.lang, compose_text(new_words),
+                     new_words, neural_out.mean_conf)
+
+
+# Writing system -> the language to name when the text itself gives no better clue.
+SCRIPT_LANGUAGE = {
+    "Cyrillic": "rus", "Arabic": "ara", "Greek": "ell", "Hebrew": "heb", "Devanagari": "hin",
+    "Bengali": "ben", "Thai": "tha", "Georgian": "kat", "Armenian": "hye", "Han": "chi_sim",
+    "Japanese": "jpn", "Hangul": "kor", "Tamil": "tam", "Telugu": "tel", "Kannada": "kan",
+    "Malayalam": "mal", "Gujarati": "guj", "Gurmukhi": "pan", "Oriya": "ori", "Sinhala": "sin",
+    "Lao": "lao", "Khmer": "khm", "Myanmar": "mya", "Tibetan": "bod", "Ethiopic": "amh",
+    "Syriac": "syr", "Thaana": "div", "Mongolian": "mon", "Cherokee": "chr",
+}
+
+
+def identify_language(text: str, model: str, script: str | None, explicit: bool = False) -> str | None:
+    """
+    The language of the text, as a single code.
+
+    A reading made with one language model ("deu") is that language. Readings
+    made with several ("tur+eng"), a script model or the neural engine are
+    named from the text: letters and function words for Latin text, letters
+    that only one language uses for Cyrillic and Arabic script.
+    """
+    plain = [p for p in model.split("+") if p and "/" not in p]
+    single = plain[0] if len(plain) == 1 and not model.startswith(("neural/", "script/")) else None
+    if single and (explicit or script not in (None, "Latin")):
+        return single
+    if script in (None, "Latin"):
+        # Automatic mode picks the Latin model by OCR confidence, which can favour a
+        # neighbour ("por" for an English sign); the words themselves decide the name.
+        top = latin_scores(text).most_common(1)
+        if top and top[0][1] >= STRONG_GUESS:
+            return top[0][0]
+        return single or wordsplit.evidence(text) or (plain[0] if plain else None)
+    if script == "Cyrillic":
+        if re.search("[іїєґІЇЄҐ]", text):
+            return "ukr"
+        if re.search("[ўЎ]", text):
+            return "bel"
+        if re.search("[ђћџљњЂЋЏЉЊ]", text):
+            return "srp"
+        if re.search("[ңәғқөұүһҢӘҒҚӨҰҮҺ]", text):
+            return "kaz"
+        return "bul" if "bul" in plain and not re.search("[ыэЫЭ]", text) else "rus"
+    if script == "Arabic":
+        if re.search("[ٹڈڑںےۓ]", text):
+            return "urd"
+        if re.search("[پچژگ]", text) or "fas" in plain and not re.search("[ةى]", text):
+            return "fas"
+        return "ara"
+    if script == "Han" and "chi_tra" in plain:
+        return "chi_tra"
+    return SCRIPT_LANGUAGE.get(script)
+
+
+def _name_language(result: OcrOutput, explicit: str | None) -> OcrOutput:
+    """Give a neural reading (lang "neural/...") the name of the language it read."""
+    if result.engine != "neural" or not result.lang.startswith("neural/"):
+        return result
+    lang = explicit or identify_language(result.text, result.lang, scripts.detect(result.text)[0])
+    if not lang:
+        return result
+    return OcrOutput(result.engine, result.variant, lang, result.text, result.words, result.mean_conf)
+
+
+def script_info(text: str, model: str, explicit: bool = False) -> dict:
+    """Writing system and language of a reading, for the response."""
+    script, share, others = scripts.detect(text)
+    lang = identify_language(text, model, script, explicit) or model
+    return {
+        "script": script,
+        "script_name": {"tr": scripts.display(script, "tr"), "en": scripts.display(script, "en")},
+        "other_scripts": others,
+        "language": lang,
+        "language_name": {"tr": display_name(lang, "tr"), "en": display_name(lang, "en")},
+    }
 
 
 def _looks_turkish(text: str, lang_hint: str | None) -> bool:
@@ -346,15 +567,90 @@ def _looks_turkish(text: str, lang_hint: str | None) -> bool:
     return top in ("tur", "aze") or scores.get("tur", 0.0) >= 0.8 * value
 
 
+# CJK punctuation the multilingual network sometimes writes inside Latin text.
+_CJK_PUNCT = str.maketrans({"一": "-", "—": "-", "。": ".", "，": ",", "：": ":", "；": ";", "（": "(", "）": ")",
+                            "！": "!", "？": "?", "「": '"', "」": '"', "、": ","})
+_LONE_CJK = re.compile(r"(?<![\u3040-\u30ff\u4e00-\u9fff])[\u3040-\u30ff\u4e00-\u9fff](?![\u3040-\u30ff\u4e00-\u9fff])")
+
+
+def _latin_cleanup(text: str) -> str:
+    """In Latin text: CJK punctuation to its Latin form, lone CJK characters (noise) removed."""
+    return re.sub(r"  +", " ", _LONE_CJK.sub("", text.translate(_CJK_PUNCT)))
+
+
 def _turkish_letters(result: OcrOutput, lang_hint: str | None) -> OcrOutput:
-    """Apply the Turkish letter restorer to a neural reading of Turkish text."""
-    if result.engine != "neural" or not turkish.available() or not _looks_turkish(result.text, lang_hint):
+    """
+    Polish a neural reading of Latin text: CJK punctuation noise is cleaned,
+    and for Turkish, lost word gaps are put back and ı ş ğ restored.
+    """
+    if result.engine != "neural" or scripts.detect(result.text)[0] not in (None, "Latin"):
         return result
-    words = [Word(turkish.restore(w.text), w.conf, w.x, w.y, w.w, w.h, w.line_id) for w in result.words]
-    text = turkish.restore(result.text)
+    turkish_text = turkish.available() and _looks_turkish(result.text, lang_hint)
+    # Word gaps are only put back with positive evidence of the language: words
+    # of it in the text, or the language chosen in the interface.
+    split_lang = lang_hint if lang_hint in ("tur", "eng") else wordsplit.evidence(result.text)
+    if split_lang is None and turkish_text:
+        top = latin_scores(result.text).most_common(1)  # Turkish letters (ı ş ğ) are evidence too
+        split_lang = "tur" if top and top[0][0] in ("tur", "aze") and top[0][1] >= STRONG_GUESS else None
+
+    def polish(t: str) -> str:
+        t = _latin_cleanup(t)
+        if split_lang:
+            t = wordsplit.split_text(t, split_lang)
+        return turkish.restore(t) if turkish_text else t
+
+    words = [Word(polish(w.text), w.conf, w.x, w.y, w.w, w.h, w.line_id) for w in result.words]
+    words = [w for w in words if w.text.strip()]
+    text = compose_text(words)
     if text == result.text:
         return result
     return OcrOutput(result.engine, result.variant, result.lang, text, words, result.mean_conf)
+
+
+def _reading_order(result: OcrOutput) -> OcrOutput:
+    """
+    Lines top to bottom when the text is a single column.
+
+    On signs and photos Tesseract's layout analysis sometimes makes the first
+    line a block of its own and lists it last. When every line overlaps the
+    others horizontally (no columns), lines are put in order of their height
+    on the image. Multi-column pages keep Tesseract's order.
+    """
+    if result.engine != "tesseract" or len(result.words) < 2:
+        return result
+    boxes: dict[str, list[int]] = {}
+    for w in result.words:
+        b = boxes.setdefault(w.line_id, [w.x, w.y, w.x + w.w, w.y + w.h])
+        b[0], b[1], b[2], b[3] = min(b[0], w.x), min(b[1], w.y), max(b[2], w.x + w.w), max(b[3], w.y + w.h)
+    lines = list(boxes)
+    if len(lines) < 2 or len(lines) > 60:
+        return result
+    for i, a in enumerate(lines):
+        for b in lines[i + 1:]:
+            ba, bb = boxes[a], boxes[b]
+            overlap = min(ba[2], bb[2]) - max(ba[0], bb[0])
+            if overlap < 0.3 * min(ba[2] - ba[0], bb[2] - bb[0]):
+                return result  # side by side: columns or a table
+    order = sorted(lines, key=lambda lid: boxes[lid][1])
+    if order == lines:
+        return result
+    rank = {lid: i for i, lid in enumerate(order)}
+    words = sorted(result.words, key=lambda w: rank[w.line_id])
+    return OcrOutput(result.engine, result.variant, result.lang, compose_text(words), words, result.mean_conf)
+
+
+def _turkish_tesseract(result: OcrOutput, auto: bool) -> OcrOutput:
+    """Tesseract's Turkish model still drops a letter now and then ("yerustunde")."""
+    if result.engine != "tesseract" or not turkish.available() or "tur" not in result.lang.split("+"):
+        return result
+    if auto:
+        top = latin_scores(result.text).most_common(1)
+        if not top or top[0][0] not in ("tur", "aze"):
+            return result
+    words = [Word(turkish.restore(w.text), w.conf, w.x, w.y, w.w, w.h, w.line_id) for w in result.words]
+    if all(a.text == b.text for a, b in zip(words, result.words)):
+        return result
+    return OcrOutput(result.engine, result.variant, result.lang, compose_text(words), words, result.mean_conf)
 
 
 def read_live(img: np.ndarray, opts: OcrOptions) -> dict:
@@ -371,22 +667,36 @@ def read_live(img: np.ndarray, opts: OcrOptions) -> dict:
     script = opts.script_hint
     # The neural models were trained on natural colour photos; dark-mode frames are
     # given to them inverted. Both images share the coordinates of `pre.gray`.
-    candidate = pre.light if pre.inverted or img.ndim == 2 else normalize_size(img)
+    candidate = pre.light if pre.inverted or img.ndim == 2 else brighten_colour(pre.color)
     best = None
     if opts.engine in ("auto", "neural"):
-        hint = None if opts.lang == AUTO else usable_lang(opts.lang)
-        best = neural.run_neural(candidate, script=script, variant="frame", lang_hint=hint, max_models=1)
+        best = neural.run_neural(candidate, script=script, variant="frame", fast=True)
+    if opts.lang == AUTO and script is None and (best is None or best.mean_conf < 75):
+        # Not Latin, Chinese or Japanese? OSD names the writing system of the frame,
+        # and that script's own models read it. The client then sends it as a hint.
+        osd = detect_orientation(pre.gray)
+        if osd is not None and osd.script not in (None, "Latin") and osd.script_conf >= 0.5:
+            script = osd.script
+            dedicated = neural.dedicated_models(script) if opts.engine != "classic" else []
+            alt = neural.run_neural(candidate, variant="frame", models=dedicated) if dedicated else None
+            if alt is not None and (best is None or alt.score > best.score):
+                best = alt
     if opts.engine == "classic" or best is None or best.mean_conf < 75:
         lang = usable_lang(opts.lang) if opts.lang != AUTO else (
             (lang_for_script(script) if script else None) or usable_lang(DEFAULT_LANG))
         classic = _confident_only(run_tesseract(pre.binary, lang=lang, psm=opts.psm, variant="frame"))
         best = classic if opts.engine == "classic" else _choose_engine(classic, best)
     if best is not None and best.engine == "neural":
-        best = _turkish_letters(_confident_only(best, min_conf=50), None if opts.lang == AUTO else opts.lang)
+        explicit = None if opts.lang == AUTO else usable_lang(opts.lang)
+        best = _name_language(_turkish_letters(_confident_only(best, min_conf=50), explicit), explicit)
     text = _tidy(best.text, best.lang) if best else ""
+    info = script_info(text, best.lang, explicit=opts.lang != AUTO) if best and text else {}
     return {
         "text": text,
-        "language": best.lang if best else "",
+        "language": info.get("language", ""),
+        "language_name": info.get("language_name", {}),
+        "script": info.get("script"),
+        "script_name": info.get("script_name", {}),
         "engine": best.engine if best else "",
         "mean_confidence": best.mean_conf if best else 0.0,
         "word_count": len(best.words) if best else 0,
@@ -402,7 +712,8 @@ def read_page(img: np.ndarray, opts: OcrOptions) -> dict:
     pre: PreprocessResult | None = None
     if opts.preprocess:
         pre = preprocess(img, detect_document=opts.detect_document,
-                         orientation=detect_orientation if opts.lang == AUTO or opts.psm != 7 else None)
+                         orientation=detect_orientation if opts.lang == AUTO or opts.psm != 7 else None,
+                         verify_rotation=_rotation_helps)
         candidates = {"gray": pre.gray, "binary": pre.binary, "light": pre.light}
     else:
         candidates = {"raw": cv2.cvtColor(normalize_size(img), cv2.COLOR_BGR2GRAY)}
@@ -411,40 +722,49 @@ def read_page(img: np.ndarray, opts: OcrOptions) -> dict:
     auto = opts.lang == AUTO
     results: list[OcrOutput] = []
     best: OcrOutput | None = None
+    view = "light" if "light" in candidates else next(iter(candidates))
+
+    # The neural engine reads the colour image (same geometry as the
+    # candidates) in the background while Tesseract works.
+    neural_job = None
+    colour = brighten_colour(pre.color if pre is not None and pre.color is not None else normalize_size(img))
+    if opts.engine != "classic" and neural.available():
+        neural_job = _POOL.submit(neural.run_neural, colour, pre.script if pre else None, view, False)
+
     if opts.engine != "neural":
         if auto:
-            best = _auto_language(candidates, pre, opts.psm, results)
+            best = _auto_language(candidates, pre, opts.psm, results, neural_job)
             best = _refine_layout(candidates, best, opts.psm, results)
         else:
             lang = usable_lang(opts.lang)
-            results = [run_tesseract(im, lang=lang, psm=opts.psm, variant=name) for name, im in candidates.items()]
+            results = _pmap(lambda kv: run_tesseract(kv[1], lang=lang, psm=opts.psm, variant=kv[0]),
+                            candidates.items())
             best = _refine_layout(candidates, _best(results), opts.psm, results)
-    if opts.engine != "classic" and neural.available():
-        weak = best is None or best.mean_conf < NEURAL_SKIP_CONF or len(best.words) < 3
-        if opts.engine == "neural" or weak:
-            image = candidates.get("light", next(iter(candidates.values())))
-            hint = best.lang if best is not None and not best.lang.startswith("script/") else (
-                None if opts.lang == AUTO else usable_lang(opts.lang))
-            n = neural.run_neural(image, script=pre.script if pre else None, lang_hint=hint,
-                                  variant="light" if "light" in candidates else next(iter(candidates)))
-            if n is not None:
-                results.append(n)
-                best = n if opts.engine == "neural" else _choose_engine(best, n)
-                if best is n:
-                    explicit = None if opts.lang == AUTO else usable_lang(opts.lang)
-                    best = _restore_letters(n, image, explicit)
-                    best = _turkish_letters(best, explicit)
+
+    n = neural_job.result() if neural_job is not None else None
+    if opts.engine == "auto":
+        n = _match_script(best, n, colour, view)
+    if n is not None:
+        results.append(n)
+        best = n if opts.engine == "neural" else _choose_engine(best, n)
+        if best is n:
+            explicit = None if auto else usable_lang(opts.lang)
+            if _looks_turkish(n.text, explicit):
+                best = _restore_letters(n, candidates[view], explicit or usable_lang(DEFAULT_LANG))
+            best = _name_language(_turkish_letters(best, explicit), explicit)
     if best is None:  # neural-only request without the neural engine installed
-        best = _best([run_tesseract(im, lang=usable_lang(DEFAULT_LANG), psm=opts.psm, variant=name)
-                      for name, im in candidates.items()])
+        best = _best(_pmap(lambda kv: run_tesseract(kv[1], lang=usable_lang(DEFAULT_LANG), psm=opts.psm,
+                                                    variant=kv[0]), candidates.items()))
+    if best.engine == "tesseract":
+        best = _turkish_tesseract(_reading_order(best), auto)
     best.text = _tidy(best.text, best.lang)
     t_ocr = time.perf_counter()
 
     page = {
         "text": best.text,
         "engine": best.engine,
-        "language": best.lang,
-        "language_name": {"tr": display_name(best.lang, "tr"), "en": display_name(best.lang, "en")},
+        "model": best.lang,
+        **script_info(best.text, best.lang, explicit=not auto),
         "auto_language": auto,
         "variant": best.variant,
         "mean_confidence": best.mean_conf,
@@ -499,13 +819,14 @@ def run_document(data: bytes, options: OcrOptions | None = None) -> dict:
         text = pages[0]["text"]
     else:
         text = "\n\n".join(f"— {p['page']} —\n\n{p['text']}" if p["text"] else f"— {p['page']} —" for p in pages)
+    info = script_info(text, pages[0]["model"], explicit=not pages[0]["auto_language"]) if len(pages) > 1 else {
+        k: pages[0][k] for k in ("script", "script_name", "other_scripts", "language", "language_name")}
     return {
         "text": text,
         "page_count": len(pages),
         "word_count": words,
         "mean_confidence": round(mean, 1),
-        "language": pages[0]["language"],
-        "language_name": pages[0]["language_name"],
+        **info,
         "auto_language": pages[0]["auto_language"],
         "timings_ms": {"total": round((time.perf_counter() - t0) * 1000)},
         "pages": pages,

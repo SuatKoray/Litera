@@ -14,6 +14,7 @@ then Tesseract's own default location.
 from __future__ import annotations
 
 import functools
+import logging
 import os
 import pathlib
 import shutil
@@ -98,6 +99,9 @@ def configure_tesseract() -> str | None:
     if data is not None:
         # Tesseract 4+ expects TESSDATA_PREFIX to be the tessdata folder itself.
         os.environ["TESSDATA_PREFIX"] = str(data)
+    # Litera runs several Tesseract processes at once; one thread each avoids
+    # oversubscribing the CPU (OpenMP would otherwise start one per core in each).
+    os.environ.setdefault("OMP_THREAD_LIMIT", "1")
     return pytesseract.pytesseract.tesseract_cmd
 
 
@@ -198,6 +202,13 @@ def lang_for_script(script: str) -> str | None:
 # --------------------------------------------------------------------------- #
 # Recognition
 # --------------------------------------------------------------------------- #
+log = logging.getLogger("litera.engines")
+
+# A wrong-script model on a large, noisy photo can take tens of seconds and is
+# never the reading that wins; such runs are stopped.
+TESSERACT_TIMEOUT = 12
+
+
 def run_tesseract(image: np.ndarray, *, lang: str = DEFAULT_LANG, psm: int = 3, variant: str = "") -> OcrOutput:
     """
     Run Tesseract and collect words, boxes and confidences, then rebuild the
@@ -205,7 +216,14 @@ def run_tesseract(image: np.ndarray, *, lang: str = DEFAULT_LANG, psm: int = 3, 
     """
     configure_tesseract()
     config = f"--oem 1 --psm {psm} -c preserve_interword_spaces=1"
-    data = pytesseract.image_to_data(image, lang=lang, config=config, output_type=pytesseract.Output.DICT)
+    try:
+        data = pytesseract.image_to_data(image, lang=lang, config=config, output_type=pytesseract.Output.DICT,
+                                         timeout=TESSERACT_TIMEOUT)
+    except RuntimeError as exc:  # pytesseract raises RuntimeError when the time limit is hit
+        if "timeout" not in str(exc).lower():
+            raise
+        log.warning("Tesseract (%s) stopped after %ss", lang, TESSERACT_TIMEOUT)
+        return OcrOutput("tesseract", variant, lang, "", [], 0.0)
 
     words: list[Word] = []
     lines: dict[str, list[Word]] = {}
@@ -215,8 +233,9 @@ def run_tesseract(image: np.ndarray, *, lang: str = DEFAULT_LANG, psm: int = 3, 
         conf = float(data["conf"][i])
         if not token or conf < 0:
             continue
-        # Low-confidence single punctuation marks are almost always specks.
-        if conf < 30 and len(token) == 1 and not token.isalnum():
+        # Low-confidence single punctuation marks are almost always specks, and a
+        # lone "|" is usually the edge of a sign, a table rule or the page.
+        if len(token) == 1 and not token.isalnum() and (conf < 30 or (token in "|¦‖[]" and conf < 80)):
             continue
         line_id = f'{data["block_num"][i]}.{data["par_num"][i]}.{data["line_num"][i]}'
         word = Word(token, round(conf, 1), int(data["left"][i]), int(data["top"][i]),
