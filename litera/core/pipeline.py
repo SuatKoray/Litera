@@ -37,6 +37,7 @@ STRONG_GUESS = 1.5       # language-ID evidence at which a guessed model is trus
 GUESS_TOLERANCE = 0.85   # ...as long as its OCR score is within 15% of the first pass
 SHORT_TEXT_WORDS = 40    # short texts are also read as a single block
 LARGE_PAGE = 2_500_000   # pixels above which decisions are made on a part of the page
+DENSE_PAGE_LETTERS = 1000  # letter-sized components above which the small neural model is used
 CJK_SCRIPTS = {"Han", "Japanese", "Katakana", "Hiragana"}
 CJK_LANGS = ["jpn", "chi_sim", "chi_tra"]
 # Writing systems tried when OSD cannot tell (too little text, connected scripts).
@@ -136,6 +137,13 @@ def _plausible(text: str) -> bool:
     if len(letters) < 15:
         return True
     return Counter(letters).most_common(1)[0][1] / len(letters) <= 0.3
+
+
+def _letter_count(binary: np.ndarray) -> int:
+    """Connected components of letter size (a quick measure of how much text there is)."""
+    n, _, stats, _ = cv2.connectedComponentsWithStats((binary == 0).astype(np.uint8), connectivity=8)
+    hs = stats[1:, cv2.CC_STAT_HEIGHT]
+    return int(np.count_nonzero((hs >= 6) & (hs <= 80)))
 
 
 def _probe_window(img: np.ndarray, side: int = 1100) -> tuple[int, int, int, int]:
@@ -735,7 +743,10 @@ def read_page(img: np.ndarray, opts: OcrOptions) -> dict:
     neural_job = None
     colour = brighten_colour(pre.color if pre is not None and pre.color is not None else normalize_size(img))
     if opts.engine != "classic" and neural.available():
-        neural_job = _POOL.submit(neural.run_neural, colour, pre.script if pre else None, view, False)
+        # A dense page (hundreds of letters) is mostly print, where Tesseract leads;
+        # the small network reads it in about half the time of the medium one.
+        dense = "binary" in candidates and _letter_count(candidates["binary"]) > DENSE_PAGE_LETTERS
+        neural_job = _POOL.submit(neural.run_neural, colour, pre.script if pre else None, view, dense)
 
     if opts.engine != "neural":
         if auto and candidates[view].size > LARGE_PAGE:

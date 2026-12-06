@@ -195,9 +195,10 @@ def models_for(script: str | None, fast: bool = False) -> list[Model]:
     multi = MULTI_SMALL if fast else MULTI_MEDIUM
     if script in MULTI_SCRIPTS:
         return [multi]
-    # OSD often misjudges the script of handwriting (Latin taken for Cyrillic,
-    # Hebrew, Malayalam...), so the multilingual model always competes.
-    return [*SCRIPT_MODELS.get(script, []), multi]
+    # OSD often misjudges the script of photos and handwriting (Turkish pages
+    # taken for Cyrillic or Arabic), so the multilingual model reads first; the
+    # script's own model follows only if that reading is not real Latin text.
+    return [multi, *SCRIPT_MODELS.get(script, [])]
 
 
 def run_neural(image: np.ndarray, script: str | None = None, variant: str = "neural",
@@ -217,8 +218,8 @@ def run_neural(image: np.ndarray, script: str | None = None, variant: str = "neu
         bgr = cv2.resize(bgr, None, fx=shrink, fy=shrink, interpolation=cv2.INTER_AREA)
     best: OcrOutput | None = None
     for model in (models if models is not None else models_for(script, fast)):
-        if model in MULTI and best is not None and best.mean_conf >= 90:
-            break  # a dedicated model is confident; skip the multilingual run
+        if model not in MULTI and best is not None and _real_latin(best):
+            break  # the multilingual model read real words: the script guess was wrong
         engine = _engine(model)
         if engine is None:
             continue
@@ -241,6 +242,13 @@ def run_neural(image: np.ndarray, script: str | None = None, variant: str = "neu
         if best is None or out.score > best.score:
             best = out
     return best
+
+
+def _real_latin(out: OcrOutput) -> bool:
+    """A confident reading made of Turkish or English words."""
+    from .wordsplit import word_share  # late import: wordsplit loads word lists
+
+    return out.mean_conf >= 90 and scripts.detect(out.text)[0] == "Latin" and word_share(out.text) >= 0.5
 
 
 def diagnose(image: np.ndarray, lang: str, version: str | None, size: str | None = None) -> dict:
