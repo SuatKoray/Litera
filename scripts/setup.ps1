@@ -134,7 +134,7 @@ try {
     # The neural engine (handwriting, camera photos) downloads its models once.
     Write-Note 'Yapay zekâ modelleri hazırlanıyor / preparing the neural OCR models...'
     Push-Location $Root
-    & $Python -c "from litera.core import neural; s = neural.status(); print('      neural:', s.detail, ', '.join(s.models))"
+    & $Python -c "from litera.core import neural; print('      neural:', ', '.join(neural.prefetch()) or 'unavailable')"
     if ($LASTEXITCODE -ne 0) { Write-Note 'Yapay zekâ motoru hazırlanamadı; Litera Tesseract ile çalışmaya devam eder.' }
     Pop-Location
 

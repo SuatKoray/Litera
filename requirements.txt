@@ -11,3 +11,4 @@ python-multipart>=0.0.9
 segno>=1.6
 rapidocr>=3.4
 onnxruntime>=1.18
+python-bidi>=0.6
