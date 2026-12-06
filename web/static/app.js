@@ -16,7 +16,7 @@
       engineChecking: "Motor kontrol ediliyor", engineReady: "{n} dil hazır", engineMissing: "OCR motoru bulunamadı",
       engineOffline: "Sunucuya ulaşılamıyor",
       dropTitle: "Görsel ya da PDF bırak",
-      dropText: "Fotoğraf, ekran görüntüsü, taranmış belge. <kbd>Ctrl</kbd> + <kbd>V</kbd> ile panodan da yapıştırabilirsin.",
+      dropText: "Fotoğraf, ekran görüntüsü, taranmış belge.<span class=\"paste-hint\"> <kbd>Ctrl</kbd> + <kbd>V</kbd> ile panodan da yapıştırabilirsin.</span>",
       openFile: "Dosya aç", takePhoto: "Fotoğraf çek", formats: "JPG, PNG, WEBP, HEIC, TIFF, BMP ve 50 sayfaya kadar PDF",
       working: "Görüntü iyileştiriliyor ve okunuyor…", workingSlow: "Büyük bir dosya, biraz daha sürüyor…",
       workingPdf: "PDF sayfaları okunuyor…", tryAnother: "Başka bir dosya seç",
@@ -59,7 +59,18 @@
       cameraEmpty: "Kamerayı bir yazıya doğrult. Okunan metin burada belirir.",
       cameraDenied: "Kamera izni verilmedi. Pencerenin adres çubuğundaki kamera simgesinden izin verip tekrar dene.",
       cameraMissing: "Bu bilgisayarda kamera bulunamadı.", cameraBusy: "Kamera başka bir uygulama tarafından kullanılıyor.",
-      cameraUnsupported: "Bu tarayıcı canlı kamerayı desteklemiyor; telefonun kendi kamerası açılıyor.",
+      cameraUnsupported: "Telefonda canlı kamera için güvenli bağlantı (HTTPS) gerekiyor. Telefonun kendi kamerası açılıyor; çektiğin fotoğraf hemen okunur.",
+      holdStill: "Sabit tut…", tooDark: "Görüntü çok karanlık, ışığı artır",
+      scriptLabel: "Yazı sistemi", languageLabel: "Dil",
+      speak: "Sesli oku", stopSpeaking: "Durdur", voice: "Okuma sesi", voiceAuto: "Otomatik (en doğal ses)",
+      voiceHint: "\"Doğal\" sesler tarayıcının çevrimiçi ses hizmetini kullanır; diğerleri bilgisayarda çalışır.",
+      voiceNatural: "doğal", speechRate: "Okuma hızı", rateSlow: "Yavaş", rateNormal: "Normal", rateFast: "Hızlı",
+      noVoice: "Bu dil için cihazda okuma sesi yok. Windows'ta Ayarlar › Zaman ve dil › Konuşma bölümünden eklenebilir.", speechUnsupported: "Bu tarayıcı sesli okumayı desteklemiyor.",
+      nothingToSpeak: "Okunacak metin yok.",
+      report: "Yanlış mı okudu?", reportTitle: "Doğrusunu yaz", reportSave: "Kaydet", cancel: "Vazgeç",
+      reportText: "Hatalı yerleri düzelt. Görsel ve doğru metin, Litera'nın çalıştığı bilgisayarda testler klasörüne kaydedilir ve okumayı ölçüp iyileştirmek için kullanılır. İnternete gönderilmez.",
+      reportSaved: "Kaydedildi. Teşekkürler!", reportNoImage: "Bu kaydın görseli yok. Görseli yeniden açıp oku.",
+      reportPdf: "PDF'ler için kullanılamıyor; sayfanın fotoğrafını ya da ekran görüntüsünü oku.",
       sEngine: "",
     },
     en: {
@@ -74,7 +85,7 @@
       engineChecking: "Checking engine", engineReady: "{n} languages ready", engineMissing: "OCR engine not found",
       engineOffline: "Server unreachable",
       dropTitle: "Drop an image or PDF",
-      dropText: "Photos, screenshots, scanned pages. You can also paste with <kbd>Ctrl</kbd> + <kbd>V</kbd>.",
+      dropText: "Photos, screenshots, scanned pages.<span class=\"paste-hint\"> You can also paste with <kbd>Ctrl</kbd> + <kbd>V</kbd>.</span>",
       openFile: "Open file", takePhoto: "Take photo", formats: "JPG, PNG, WEBP, HEIC, TIFF, BMP and PDFs up to 50 pages",
       working: "Enhancing and reading the image…", workingSlow: "Large file, this takes a little longer…",
       workingPdf: "Reading PDF pages…", tryAnother: "Choose another file",
@@ -117,7 +128,18 @@
       cameraEmpty: "Point the camera at some text. It shows up here.",
       cameraDenied: "Camera permission was not granted. Allow it from the camera icon in the address bar and try again.",
       cameraMissing: "No camera was found on this computer.", cameraBusy: "The camera is in use by another app.",
-      cameraUnsupported: "This browser cannot show a live camera; opening the phone's own camera instead.",
+      cameraUnsupported: "Live camera on a phone needs a secure (HTTPS) connection. Opening the phone's own camera; the photo is read right away.",
+      holdStill: "Hold steady…", tooDark: "Too dark, add some light",
+      scriptLabel: "Writing system", languageLabel: "Language",
+      speak: "Read aloud", stopSpeaking: "Stop", voice: "Reading voice", voiceAuto: "Automatic (most natural voice)",
+      voiceHint: "\"Natural\" voices use the browser's online speech service; the others run on this device.",
+      voiceNatural: "natural", speechRate: "Speed", rateSlow: "Slow", rateNormal: "Normal", rateFast: "Fast",
+      noVoice: "This device has no voice for this language. On Windows, add one in Settings › Time & language › Speech.", speechUnsupported: "This browser cannot read aloud.",
+      nothingToSpeak: "There is no text to read.",
+      report: "Read something wrong?", reportTitle: "Type the correct text", reportSave: "Save", cancel: "Cancel",
+      reportText: "Fix the mistakes. The image and the correct text are saved in the testler folder on the computer running Litera, to measure and improve reading. Nothing goes to the internet.",
+      reportSaved: "Saved. Thank you!", reportNoImage: "This entry has no image. Open the image again and read it.",
+      reportPdf: "Not available for PDFs; read a photo or screenshot of the page instead.",
       sEngine: "",
     },
   };
@@ -189,7 +211,8 @@
     el.toast.textContent = msg;
     el.toast.hidden = false;
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => (el.toast.hidden = true), 2000);
+    // Long messages stay longer: about 60 ms per character, 2-7 seconds.
+    toastTimer = setTimeout(() => (el.toast.hidden = true), Math.min(7000, Math.max(2000, msg.length * 60)));
   }
 
   function setStatus(main, items = []) {
@@ -288,6 +311,7 @@
     if (!looksOk) return fail(t("errNotImage"));
 
     state.file = file;
+    if (speech.button && speech.button.id === "speak") stopSpeaking();
     el.workingImg.src = isPdf(file) ? "/static/icons/icon-512.png" : URL.createObjectURL(file);
     el.workingText.textContent = isPdf(file) ? t("workingPdf") : t("working");
     show(el.working);
@@ -344,6 +368,10 @@
     el.pager.hidden = !(doc.page_count > 1 && hasImages);
 
     const langName = doc.language_name ? doc.language_name[ui] || doc.language_name.en : "";
+    const scriptName = doc.script_name ? doc.script_name[ui] || doc.script_name.en : "";
+    $("#detected").hidden = !(doc.word_count && (scriptName || langName));
+    $("#detected-script").textContent = scriptName || "–";
+    $("#detected-lang").textContent = langName || "–";
     const items = [
       [num(doc.word_count), t("sWords")],
       [doc.word_count ? (ui === "tr" ? `%${num(doc.mean_confidence)}` : `${num(doc.mean_confidence)}%`) : "–", t("sConf")],
@@ -481,6 +509,7 @@
   }
 
   function reset() {
+    if (speech.button && speech.button.id === "speak") stopSpeaking();
     el.pick.value = "";
     el.camera.value = "";
     state.historyId = null;
@@ -493,7 +522,7 @@
   $(".brand").addEventListener("click", (e) => { e.preventDefault(); reset(); });
 
   // Re-read the same file when an option changes: makes before/after comparisons quick.
-  for (const input of [el.lang, el.psm, el.pre, el.doc]) {
+  for (const input of [el.lang, el.psm, el.pre, el.doc, el.engineSel]) {
     input.addEventListener("change", () => {
       if (input === el.lang) store.set("litera.lang", el.lang.value);
       if (input === el.engineSel) store.set("litera.engine", el.engineSel.value);
@@ -520,6 +549,7 @@
       id: Date.now().toString(36), at: Date.now(), name: file.name || "",
       text: doc.text, word_count: doc.word_count, mean_confidence: doc.mean_confidence,
       page_count: doc.page_count, language_name: doc.language_name, auto_language: doc.auto_language,
+      script_name: doc.script_name, language: doc.language,
       thumb: isPdf(file) ? "" : await thumbnail(file),
     };
     list.unshift(entry);
@@ -670,15 +700,245 @@
     } catch { /* samples are optional */ }
   }
 
+  /* --------------------------------------------------------------- speech */
+  // Read aloud with the browser's own voices (Web Speech API). In the Litera
+  // window (Edge) Turkish gets "Microsoft Emel/Ahmet Online (Natural)"; phones
+  // use their system voices. Text is spoken sentence by sentence, which keeps
+  // long texts from stalling and lets "Stop" react at once.
+  const BCP47 = {
+    tur: "tr-TR", eng: "en-US", deu: "de-DE", fra: "fr-FR", spa: "es-ES", ita: "it-IT", por: "pt-PT", nld: "nl-NL",
+    pol: "pl-PL", ces: "cs-CZ", slk: "sk-SK", hun: "hu-HU", ron: "ro-RO", swe: "sv-SE", nor: "nb-NO", dan: "da-DK",
+    fin: "fi-FI", rus: "ru-RU", ukr: "uk-UA", bul: "bg-BG", srp: "sr-RS", hrv: "hr-HR", slv: "sl-SI", ell: "el-GR",
+    ara: "ar-SA", fas: "fa-IR", heb: "he-IL", hin: "hi-IN", ben: "bn-IN", jpn: "ja-JP", chi_sim: "zh-CN",
+    chi_tra: "zh-TW", kor: "ko-KR", tha: "th-TH", vie: "vi-VN", ind: "id-ID", msa: "ms-MY", aze: "az-AZ",
+    kaz: "kk-KZ", uzb: "uz-UZ", cat: "ca-ES", lit: "lt-LT", lav: "lv-LV", est: "et-EE", isl: "is-IS", glg: "gl-ES",
+  };
+  const speech = { supported: "speechSynthesis" in window, voices: [], queue: [], active: null, button: null, voice: null, lang: "" };
+  const voiceSel = $("#opt-voice");
+
+  function speechLang(code, text) {
+    const first = String(code || "").split("+")[0];
+    if (BCP47[first]) return BCP47[first];
+    if (/[ıİşŞğĞ]/.test(text)) return "tr-TR";
+    if (/[぀-ヿ]/.test(text)) return "ja-JP";
+    if (/[一-鿿]/.test(text)) return "zh-CN";
+    if (/[가-힯]/.test(text)) return "ko-KR";
+    if (/[Ѐ-ӿ]/.test(text)) return "ru-RU";
+    if (/[؀-ۿ]/.test(text)) return "ar-SA";
+    if (/[Ͱ-Ͽ]/.test(text)) return "el-GR";
+    if (/\b(the|and|of|to|is|with|this)\b/i.test(text)) return "en-US";
+    return ui === "tr" ? "tr-TR" : "en-US";
+  }
+  const voiceLang = (v) => v.lang.replace("_", "-");
+  const isNatural = (v) => /natural|neural|premium|enhanced/i.test(v.name);
+  function voiceScore(v, bcp) {
+    let s = 0;
+    if (isNatural(v)) s += 8;
+    if (/online/i.test(v.name)) s += 2;
+    if (/google/i.test(v.name)) s += 2;
+    if (voiceLang(v).toLowerCase() === bcp.toLowerCase()) s += 1;
+    if (v.default) s += 0.5;
+    return s;
+  }
+  function voicesFor(bcp) {
+    const prefix = bcp.slice(0, 2).toLowerCase();
+    return speech.voices.filter((v) => voiceLang(v).toLowerCase().startsWith(prefix))
+      .sort((a, b) => voiceScore(b, bcp) - voiceScore(a, bcp));
+  }
+  function pickVoice(bcp, { localOnly = false } = {}) {
+    let list = voicesFor(bcp);
+    if (localOnly) list = list.filter((v) => v.localService);
+    const pinned = store.get("litera.voices", {})[bcp.slice(0, 2).toLowerCase()];
+    return list.find((v) => v.voiceURI === pinned) || list[0] || null;
+  }
+
+  // Hard-wrapped OCR lines are joined, then the text is cut into sentences of
+  // at most ~220 characters.
+  function speechChunks(text) {
+    const out = [];
+    const push = (s) => { s = s.trim(); if (s) out.push(s); };
+    const seg = window.Intl && Intl.Segmenter ? new Intl.Segmenter(ui, { granularity: "sentence" }) : null;
+    for (const para of reflowText(text).split(/\n{2,}/)) {
+      const sentences = seg ? [...seg.segment(para)].map((x) => x.segment) : para.split(/(?<=[.!?…])\s+/);
+      let cur = "";
+      for (let s of sentences) {
+        while (s.length > 220) {
+          const cut = Math.max(s.lastIndexOf(", ", 220), s.lastIndexOf(" ", 220), 120);
+          push(cur); cur = "";
+          push(s.slice(0, cut + 1)); s = s.slice(cut + 1);
+        }
+        if ((cur + s).length > 220) { push(cur); cur = ""; }
+        cur += s;
+      }
+      push(cur);
+    }
+    return out;
+  }
+
+  function setSpeakButton(button, on) {
+    if (!button) return;
+    button.setAttribute("aria-pressed", on);
+    button.querySelector("span").textContent = on ? t("stopSpeaking") : t("speak");
+  }
+  function stopSpeaking() {
+    speech.queue = [];
+    speech.active = null;
+    if (speech.supported) speechSynthesis.cancel();
+    setSpeakButton(speech.button, false);
+    speech.button = null;
+  }
+  function speakNext(retryPart) {
+    const part = retryPart ?? speech.queue.shift();
+    if (part === undefined) { speech.active = null; setSpeakButton(speech.button, false); speech.button = null; return; }
+    const u = new SpeechSynthesisUtterance(part);
+    u.lang = speech.voice ? speech.voice.lang : speech.lang;
+    if (speech.voice) u.voice = speech.voice;
+    u.rate = Number(store.get("litera.rate", 1)) || 1;
+    u.onend = () => { if (speech.active === u) speakNext(); };
+    u.onerror = (e) => {
+      if (speech.active !== u || e.error === "interrupted" || e.error === "canceled") return;
+      // An online voice without internet: continue with a voice that runs on this device.
+      if (speech.voice && !speech.voice.localService) {
+        speech.voice = pickVoice(speech.lang, { localOnly: true });
+        return speakNext(part);
+      }
+      speakNext();
+    };
+    speech.active = u;
+    speechSynthesis.speak(u);
+  }
+  function speak(text, langCode, button) {
+    if (!speech.supported) return toast(t("speechUnsupported"));
+    const again = speech.button === button;
+    stopSpeaking();
+    if (again) return;  // the button is a play / stop toggle
+    text = (text || "").trim();
+    if (!text) return toast(t("nothingToSpeak"));
+    if (!speech.voices.length) speech.voices = speechSynthesis.getVoices();
+    speech.lang = speechLang(langCode, text);
+    speech.voice = pickVoice(speech.lang);
+    if (!speech.voice && speech.voices.length) {
+      setSpeakButton(button, false);  // a voice of another language would read it as gibberish
+      return toast(t("noVoice"));
+    }
+    speech.queue = speechChunks(text);
+    speech.button = button;
+    setSpeakButton(button, true);
+    speakNext();
+  }
+
+  // Settings: the voice list shows the voices for the language being read
+  // (the open document's, otherwise the interface language).
+  function fillVoices() {
+    if (!speech.supported) { voiceSel.closest(".field").hidden = true; return; }
+    const text = el.text.value || "";
+    const bcp = speechLang(state.doc && !el.result.hidden ? state.doc.language : "", text || (ui === "tr" ? "ı" : "the"));
+    const prefix = bcp.slice(0, 2).toLowerCase();
+    let langName = prefix;
+    try { langName = new Intl.DisplayNames([ui], { type: "language" }).of(prefix); } catch { /* old browser */ }
+    voiceSel.dataset.prefix = prefix;
+    const pinned = store.get("litera.voices", {})[prefix] || "";
+    const auto = Object.assign(document.createElement("option"), { value: "", textContent: `${t("voiceAuto")} · ${langName}` });
+    const options = voicesFor(bcp).map((v) => {
+      const name = v.name.replace(/^(Microsoft|Google)\s+/, "").replace(/\s*Online\s*\(Natural\)/i, "").replace(/\s+-\s+.*$/, "");
+      return Object.assign(document.createElement("option"), {
+        value: v.voiceURI, selected: v.voiceURI === pinned,
+        textContent: `${name}${isNatural(v) ? ` · ${t("voiceNatural")}` : ""} (${voiceLang(v)})`,
+      });
+    });
+    voiceSel.replaceChildren(auto, ...options);
+  }
+  voiceSel.addEventListener("change", () => {
+    const map = store.get("litera.voices", {});
+    if (voiceSel.value) map[voiceSel.dataset.prefix] = voiceSel.value; else delete map[voiceSel.dataset.prefix];
+    store.set("litera.voices", map);
+  });
+  const rateButtons = [...document.querySelectorAll("#opt-rate [data-rate]")];
+  function showRate() {
+    const rate = Number(store.get("litera.rate", 1));
+    rateButtons.forEach((b) => b.setAttribute("aria-pressed", Number(b.dataset.rate) === rate));
+  }
+  rateButtons.forEach((b) => b.addEventListener("click", () => { store.set("litera.rate", Number(b.dataset.rate)); showRate(); }));
+  if (speech.supported) {
+    speech.voices = speechSynthesis.getVoices();
+    speechSynthesis.addEventListener?.("voiceschanged", () => { speech.voices = speechSynthesis.getVoices(); fillVoices(); });
+  } else {
+    document.querySelectorAll(".btn-speak").forEach((b) => (b.hidden = true));
+    $("#opt-rate").closest(".field").hidden = true;
+  }
+  el.settings.addEventListener("toggle", () => { if (el.settings.open) { fillVoices(); showRate(); } });
+  $("#speak").addEventListener("click", (e) => {
+    const area = el.text;
+    const selected = area.selectionEnd > area.selectionStart ? area.value.slice(area.selectionStart, area.selectionEnd) : "";
+    speak(selected || area.value, state.doc && state.doc.language, e.currentTarget);
+  });
+  addEventListener("pagehide", () => { if (speech.supported) speechSynthesis.cancel(); });
+
+  /* ------------------------------------------------------- "read wrong" */
+  // The image and the corrected text are kept on this computer (testler/)
+  // so that real photos can be measured with the benchmark and improved.
+  const report = { dialog: $("#report-dialog"), text: $("#report-text"), save: $("#report-save") };
+  $("#report").addEventListener("click", () => {
+    if (!state.file) return toast(t("reportNoImage"));
+    if (isPdf(state.file)) return toast(t("reportPdf"));
+    report.text.value = el.text.value;
+    report.dialog.returnValue = "";
+    report.dialog.showModal();
+    report.text.focus();
+  });
+  report.dialog.addEventListener("close", async () => {
+    if (report.dialog.returnValue !== "save") return;
+    const truth = report.text.value.trim();
+    if (!truth || !state.file) return;
+    const page = state.doc && state.doc.pages && state.doc.pages[0];
+    const body = new FormData();
+    body.append("file", await prepareImage(state.file), "image.jpg");
+    body.append("truth", truth);
+    body.append("read", (state.doc && state.doc.text) || "");
+    body.append("language", (state.doc && state.doc.language) || "");
+    body.append("engine", (page && page.engine) || "");
+    body.append("lang", el.lang.value);
+    body.append("psm", el.psm.value);
+    body.append("preprocess", el.pre.checked);
+    body.append("detect_document", el.doc.checked);
+    body.append("engine_choice", el.engineSel.value);
+    body.append("source", /^camera-/.test(state.file.name || "") ? "camera" : "file");
+    try {
+      const res = await fetch("/api/feedback", { method: "POST", body });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error ? data.error[ui] || data.error.en : `HTTP ${res.status}`);
+      toast(t("reportSaved"));
+    } catch (err) {
+      toast(err instanceof TypeError ? t("errOffline") : err.message);
+    }
+  });
+
   /* ---------------------------------------------------------- live camera */
+  // The video is sampled about ten times a second on this device: sharpness
+  // (variance of the Laplacian), motion (difference to the previous sample)
+  // and brightness. The sharpest frame since the last request is the one that
+  // is read, so text is read even while the hand moves; and a weaker reading
+  // of the same, unchanged view never replaces a better one on screen.
+  const MOVING = 0.03;       // mean change per sample (0..1) that counts as "moving"
+  const NEW_VIEW = 0.22;     // accumulated motion after which the camera sees something else
   const cam = {
     dialog: $("#camera"), video: $("#camera-video"), boxes: $("#camera-boxes"), chip: $("#camera-chip"),
-    text: $("#camera-text"), message: $("#camera-message"), device: $("#camera-device"),
-    stream: null, running: false, paused: false, busy: false, script: null, lastText: "", emptyFrames: 0,
+    text: $("#camera-text"), message: $("#camera-message"), device: $("#camera-device"), speakBtn: $("#camera-speak"),
+    stream: null, running: false, paused: false, busy: false, script: null,
+    lastText: "", lastLang: "", emptyFrames: 0, status: ["", ""],
+    probe: null, prev: null, motion: 0, noise: 0.02, motionTotal: 0, peak: 0, dark: false, movingSince: 0,
+    pick: null, still: null, shown: null, sampler: 0, side: 1440, latency: 0,
   };
   cam.text.dataset.empty = t("cameraEmpty");
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-  function camChip(text, state = "") { cam.chip.textContent = text; cam.chip.dataset.state = state; }
+  function renderChip() {
+    const now = performance.now();
+    if (cam.dark) { cam.chip.textContent = t("tooDark"); cam.chip.dataset.state = "warn"; return; }
+    if (cam.movingSince && now - cam.movingSince > 700) { cam.chip.textContent = t("holdStill"); cam.chip.dataset.state = "warn"; return; }
+    [cam.chip.textContent, cam.chip.dataset.state] = cam.status;
+  }
+  function camChip(text, state = "") { cam.status = [text, state]; renderChip(); }
 
   async function startCamera(deviceId) {
     stopStream();
@@ -699,31 +959,111 @@
     cam.video.srcObject = cam.stream;
     await cam.video.play().catch(() => {});
     try {
+      // Continuous autofocus where the camera supports it (phones, some webcams).
+      const track = cam.stream.getVideoTracks()[0];
+      const caps = track.getCapabilities ? track.getCapabilities() : {};
+      if (caps.focusMode && caps.focusMode.includes("continuous")) await track.applyConstraints({ advanced: [{ focusMode: "continuous" }] });
+    } catch { /* not supported */ }
+    try {
       const devices = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === "videoinput");
       const current = cam.stream.getVideoTracks()[0].getSettings().deviceId;
       cam.device.replaceChildren(...devices.map((d, i) => Object.assign(document.createElement("option"),
         { value: d.deviceId, textContent: d.label || `${t("cameraDevice")} ${i + 1}`, selected: d.deviceId === current })));
       cam.device.hidden = devices.length < 2;
     } catch { cam.device.hidden = true; }
+    Object.assign(cam, { prev: null, pick: null, still: null, shown: null, peak: 0, motionTotal: 0, movingSince: 0,
+      emptyFrames: 0, lastSent: null, idle: false });
     cam.running = true;
+    const tick = () => {
+      if (!cam.running) return;
+      sample();
+      cam.sampler = setTimeout(tick, cam.idle ? 200 : 90);  // fewer samples while nothing changes
+    };
+    tick();
     loop();
   }
 
   function stopStream() {
     cam.running = false;
+    clearTimeout(cam.sampler);
     if (cam.stream) cam.stream.getTracks().forEach((tr) => tr.stop());
     cam.stream = null;
   }
 
-  function grabFrame(maxSide) {
+  function drawFrame(canvas, maxSide) {
+    const v = cam.video;
+    const scale = Math.min(1, maxSide / Math.max(v.videoWidth, v.videoHeight));
+    const w = Math.round(v.videoWidth * scale), h = Math.round(v.videoHeight * scale);
+    if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+    canvas.getContext("2d").drawImage(v, 0, 0, w, h);
+    return canvas;
+  }
+  const grabFrame = (maxSide) => (cam.video.videoWidth ? drawFrame(document.createElement("canvas"), maxSide) : null);
+
+  // Sharpness, motion and brightness of the current video frame, on a 256 px copy.
+  function analyse() {
     const v = cam.video;
     if (!v.videoWidth) return null;
-    const scale = Math.min(1, maxSide / Math.max(v.videoWidth, v.videoHeight));
-    const c = document.createElement("canvas");
-    c.width = Math.round(v.videoWidth * scale);
-    c.height = Math.round(v.videoHeight * scale);
-    c.getContext("2d").drawImage(v, 0, 0, c.width, c.height);
-    return c;
+    if (!cam.probe) cam.probe = document.createElement("canvas");
+    const c = cam.probe, W = 256, H = Math.max(16, Math.round(256 * v.videoHeight / v.videoWidth));
+    if (c.width !== W || c.height !== H) { c.width = W; c.height = H; cam.prev = null; }
+    const ctx = c.getContext("2d", { willReadFrequently: true });
+    ctx.drawImage(v, 0, 0, W, H);
+    const px = ctx.getImageData(0, 0, W, H).data;
+    const gray = new Uint8Array(W * H);
+    let sum = 0;
+    for (let i = 0, j = 0; j < gray.length; i += 4, j++) {
+      const g = (px[i] * 77 + px[i + 1] * 150 + px[i + 2] * 29) >> 8;
+      gray[j] = g;
+      sum += g;
+    }
+    // Variance of the Laplacian over the inner 80 % (frame corners are often soft).
+    const x0 = Math.round(W * 0.1), y0 = Math.round(H * 0.1);
+    let n = 0, m = 0, m2 = 0;
+    for (let y = y0; y < H - y0; y++) {
+      for (let x = x0, k = y * W + x0; x < W - x0; x++, k++) {
+        const lap = 4 * gray[k] - gray[k - 1] - gray[k + 1] - gray[k - W] - gray[k + W];
+        n++; m += lap; m2 += lap * lap;
+      }
+    }
+    let motion = 0;
+    if (cam.prev) {
+      let d = 0;
+      for (let j = 0; j < gray.length; j += 2) d += Math.abs(gray[j] - cam.prev[j]);
+      motion = d / (gray.length / 2) / 255;
+    }
+    cam.prev = gray;
+    return { sharp: n ? m2 / n - (m / n) ** 2 : 0, motion, bright: sum / gray.length };
+  }
+
+  function sample() {
+    if (!cam.running || cam.paused || document.hidden) return;
+    const a = analyse();
+    if (!a) return;
+    const now = performance.now();
+    // Sensor noise also changes pixels; it is learnt (the quietest recent level) and not counted as motion.
+    cam.noise = Math.min(cam.noise * 1.01 + 0.0002, Math.max(a.motion, 0.002));
+    const moved = Math.max(0, a.motion - 1.5 * cam.noise - 0.004);
+    cam.motion = cam.motion * 0.5 + moved * 0.5;
+    cam.motionTotal += moved;
+    cam.peak = Math.max(a.sharp, cam.peak * 0.985);
+    cam.dark = a.bright < 28;
+    cam.movingSince = cam.motion > MOVING ? cam.movingSince || now : 0;
+    cam.boxes.classList.toggle("is-moving", cam.motion > MOVING);
+
+    // The next frame to read: the sharpest since the last request (or since the view changed).
+    const p = cam.pick;
+    if (!p || a.sharp > p.sharp || cam.motionTotal - p.view > NEW_VIEW) {
+      cam.pick = { canvas: drawFrame(p ? p.canvas : document.createElement("canvas"), cam.side),
+        sharp: a.sharp, view: cam.motionTotal, since: p ? p.since : now };
+    }
+    // The sharpest full-size frame of the last moment, for "freeze and read in detail".
+    const s = cam.still;
+    if (!s || a.sharp >= s.sharp || now - s.at > 1200 || cam.motionTotal - s.view > NEW_VIEW / 2) {
+      cam.still = { canvas: drawFrame(s ? s.canvas : document.createElement("canvas"), 3000),
+        sharp: a.sharp, view: cam.motionTotal, at: now };
+    }
+    renderChip();
   }
 
   // Place the box layer exactly over the visible video picture (object-fit: contain).
@@ -737,16 +1077,39 @@
   }
   addEventListener("resize", layoutBoxes);
 
+  // Power: a view that has not changed since it was read well is not read again
+  // (only refreshed now and then); an unreadable still view is retried less and
+  // less often. Any movement starts reading again at full speed.
+  const STILL = 0.03;          // accumulated motion below which the camera sees the same view
+  const REFRESH_GOOD = 6000;   // ms between re-reads of a well-read still view
+  function idleWait(now) {
+    const last = cam.lastSent;
+    if (!last || cam.motionTotal - last.view >= STILL) return 0;
+    const wait = last.good ? REFRESH_GOOD : last.backoff;
+    return Math.max(0, wait - (now - last.at));
+  }
+
   async function loop() {
     while (cam.running) {
-      if (cam.paused || cam.busy || document.hidden) { await new Promise((r) => setTimeout(r, 200)); continue; }
-      const frame = grabFrame(1280);
-      if (!frame) { await new Promise((r) => setTimeout(r, 200)); continue; }
+      const p = cam.pick;
+      const now = performance.now();
+      // Wait (briefly) for a sharp frame: blurred frames give wrong letters.
+      if (!p || cam.paused || document.hidden || (p.sharp < 0.55 * cam.peak && now - p.since < 650)) {
+        await sleep(50);
+        continue;
+      }
+      cam.idle = idleWait(now) > 0;
+      if (cam.idle) {
+        await sleep(80);
+        continue;
+      }
+      cam.pick = null;
+      const blob = await new Promise((r) => p.canvas.toBlob(r, "image/jpeg", 0.88));
+      if (!blob || !cam.running) continue;
       cam.busy = true;
       camChip(t("cameraReading"), "busy");
       const started = performance.now();
       try {
-        const blob = await new Promise((r) => frame.toBlob(r, "image/jpeg", 0.85));
         const body = new FormData();
         body.append("file", blob, "frame.jpg");
         body.append("lang", el.lang.value);
@@ -754,34 +1117,60 @@
         if (cam.script) body.append("script", cam.script);
         const res = await fetch("/api/live", { method: "POST", body });
         const data = await res.json();
-        if (res.ok && cam.running) showLive(data);
+        if (res.ok && cam.running) {
+          showLive(data, p.view);
+          const good = data.word_count > 0 && data.mean_confidence >= 80;
+          const sameView = cam.lastSent && cam.motionTotal - cam.lastSent.view < STILL;
+          const backoff = good ? 0 : sameView ? Math.min(2500, (cam.lastSent.backoff || 250) * 1.6) : 250;
+          cam.lastSent = { view: p.view, at: performance.now(), good, backoff };
+        }
       } catch { /* a dropped frame is fine; the next one follows */ }
       cam.busy = false;
-      const wait = Math.max(0, 350 - (performance.now() - started));
-      await new Promise((r) => setTimeout(r, wait));
+      // Frame size follows the speed of this computer: larger frames read smaller text.
+      cam.latency = cam.latency ? cam.latency * 0.7 + (performance.now() - started) * 0.3 : performance.now() - started;
+      cam.side = cam.latency > 1600 ? 1120 : cam.latency < 700 ? 1600 : 1440;
+      await sleep(40);
     }
   }
 
-  function showLive(data) {
+  function showLive(data, view) {
+    const text = (data.text || "").trim();
+    const score = data.mean_confidence * Math.log1p(data.word_count);
+    const sameView = cam.shown && Math.abs(view - cam.shown.view) < NEW_VIEW;
+    if (!text || data.mean_confidence < 50) {
+      if (++cam.emptyFrames > 3 && !sameView) {
+        cam.boxes.replaceChildren();
+        cam.shown = null;
+        cam.script = null;
+        camChip(t("cameraNothing"));
+      } else if (cam.shown) camChip(cam.shownChip, "ok");
+      return;
+    }
+    cam.emptyFrames = 0;
+    if (sameView && score < cam.shown.score * 0.85) {
+      camChip(cam.shownChip, "ok");  // a weaker reading of the same view: keep the better one
+      return;
+    }
     layoutBoxes();
     const { width: W, height: H } = data.image_size;
-    const good = data.words.filter((w) => w.conf >= 45);
-    cam.boxes.replaceChildren(...good.map((w) => {
+    cam.boxes.replaceChildren(...data.words.filter((w) => w.conf >= 45).map((w) => {
       const i = document.createElement("i");
       i.dataset.level = w.conf >= 70 ? "hi" : "lo";
       Object.assign(i.style, { left: `${(w.x / W) * 100}%`, top: `${(w.y / H) * 100}%`,
         width: `${(w.w / W) * 100}%`, height: `${(w.h / H) * 100}%` });
       return i;
     }));
-    const text = (data.text || "").trim();
-    if (text && data.mean_confidence >= 50) {
-      cam.lastText = text;
-      cam.emptyFrames = 0;
-      cam.text.textContent = text;
-      camChip(t("cameraLines", { n: text.split("\n").length, c: Math.round(data.mean_confidence) }), "ok");
-    } else if (++cam.emptyFrames > 4) {
-      camChip(t("cameraNothing"));
-    }
+    cam.lastText = text;
+    cam.lastLang = data.language || "";
+    // A confident reading tells the writing system; the next frames are read with its models.
+    if (data.mean_confidence >= 70) cam.script = data.script && data.script !== "Latin" ? data.script : null;
+    cam.text.textContent = text;
+    cam.shown = { score, view };
+    const named = [data.script_name && data.script_name[ui], data.language_name && data.language_name[ui]]
+      .filter(Boolean).join(" · ");
+    cam.shownChip = t("cameraLines", { n: text.split("\n").length, c: Math.round(data.mean_confidence) })
+      + (named ? ` · ${named}` : "");
+    camChip(cam.shownChip, "ok");
   }
 
   async function openCamera() {
@@ -794,12 +1183,14 @@
     $("#camera-pause").setAttribute("aria-pressed", "false");
     $("#camera-pause").textContent = t("pause");
     cam.text.textContent = "";
+    cam.lastText = "";
     cam.boxes.replaceChildren();
     cam.dialog.showModal();
     await startCamera(store.get("litera.camera", null));
   }
 
   function closeCamera() {
+    if (speech.button === cam.speakBtn) stopSpeaking();
     stopStream();
     if (cam.dialog.open) cam.dialog.close();
   }
@@ -820,8 +1211,12 @@
     try { await navigator.clipboard.writeText(cam.lastText); } catch { /* clipboard blocked */ }
     toast(t("copied"));
   });
+  cam.speakBtn.addEventListener("click", () => speak(cam.lastText, cam.lastLang, cam.speakBtn));
   $("#camera-capture").addEventListener("click", async () => {
-    const frame = grabFrame(3000);
+    // The sharpest frame of the last moment, unless the view has changed since.
+    const s = cam.still;
+    const recent = s && !cam.paused && performance.now() - s.at < 1500 && cam.motionTotal - s.view < NEW_VIEW / 2;
+    const frame = recent ? s.canvas : grabFrame(3000);
     if (!frame) return;
     const blob = await new Promise((r) => frame.toBlob(r, "image/jpeg", 0.95));
     closeCamera();
@@ -871,6 +1266,7 @@
   if ("serviceWorker" in navigator && window.isSecureContext) navigator.serviceWorker.register("/sw.js").catch(() => {});
 
   applyStrings();
+  showRate();
   applyTheme(themeChoice);
   setStatus(t("ready"));
   renderHistory();

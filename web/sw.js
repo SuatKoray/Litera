@@ -1,5 +1,5 @@
 /* Litera service worker: caches the interface shell, never OCR requests. */
-const CACHE = "litera-v1";
+const CACHE = "litera-v2";
 const SHELL = ["/", "/static/app.css", "/static/app.js", "/manifest.webmanifest", "/static/icons/icon-64.png", "/static/icons/icon-192.png"];
 
 self.addEventListener("install", (e) => {

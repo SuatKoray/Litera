@@ -69,6 +69,19 @@
             <input type="checkbox" id="opt-doc" checked>
             <span><b data-i18n="docDetect">Belgeyi algıla</b><small data-i18n="docDetectHint">Açılı çekilmiş kâğıdı kenarlarından bulup düzleştirir.</small></span>
           </label>
+          <label class="field">
+            <span data-i18n="voice">Okuma sesi</span>
+            <select id="opt-voice"><option value="" data-i18n="voiceAuto">Otomatik (en doğal ses)</option></select>
+            <small class="field-hint" data-i18n="voiceHint">Doğal sesler tarayıcının çevrimiçi ses hizmetini kullanır.</small>
+          </label>
+          <div class="field">
+            <span data-i18n="speechRate">Okuma hızı</span>
+            <div class="segmented" role="group" id="opt-rate">
+              <button type="button" data-rate="0.85" data-i18n="rateSlow">Yavaş</button>
+              <button type="button" data-rate="1" data-i18n="rateNormal">Normal</button>
+              <button type="button" data-rate="1.2" data-i18n="rateFast">Hızlı</button>
+            </div>
+          </div>
           <div class="field">
             <span data-i18n="theme">Tema</span>
             <div class="segmented" role="group">
@@ -124,7 +137,7 @@
             <path class="drop-frame" d="M6 22V8h14M114 22V8h-14M6 68v14h14M114 68v14h-14"/>
           </svg>
           <h1 data-i18n="dropTitle">Görsel ya da PDF bırak</h1>
-          <p data-i18n-html="dropText">Fotoğraf, ekran görüntüsü, taranmış belge. <kbd>Ctrl</kbd> + <kbd>V</kbd> ile panodan da yapıştırabilirsin.</p>
+          <p data-i18n-html="dropText">Fotoğraf, ekran görüntüsü, taranmış belge.<span class="paste-hint"> <kbd>Ctrl</kbd> + <kbd>V</kbd> ile panodan da yapıştırabilirsin.</span></p>
           <div class="drop-actions">
             <button class="btn btn-primary btn-lg" type="button" id="camera-open">
               <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 7V4h3M21 7V4h-3M3 17v3h3M21 17v3h-3"/><path d="M7 9h10M7 12h7M7 15h9"/></svg>
@@ -202,13 +215,25 @@
           <section class="pane pane-text" id="pane-text" aria-labelledby="text-title">
             <header class="pane-head">
               <h2 id="text-title" data-i18n="text">Metin</h2>
+              <button class="tool tool-label" type="button" id="report" data-i18n-attr="aria-label:report">
+                <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 21V4.5M5 4.5h11l-2 4 2 4H5"/></svg>
+                <span data-i18n="report">Yanlış mı okudu?</span>
+              </button>
               <button class="tool tool-label" type="button" id="reflow" aria-pressed="false" data-i18n="joinLines">Satırları birleştir</button>
             </header>
+            <p class="detected" id="detected" hidden>
+              <span class="detected-item"><span class="detected-key" data-i18n="scriptLabel">Yazı sistemi</span> <b id="detected-script"></b></span>
+              <span class="detected-item"><span class="detected-key" data-i18n="languageLabel">Dil</span> <b id="detected-lang"></b></span>
+            </p>
             <textarea id="text-out" spellcheck="false" data-i18n-attr="aria-label:text"></textarea>
             <footer class="actions">
               <button class="btn btn-primary" type="button" id="copy">
                 <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="1.5"/><path d="M16 8V5.5A1.5 1.5 0 0 0 14.5 4h-9A1.5 1.5 0 0 0 4 5.5v9A1.5 1.5 0 0 0 5.5 16H8"/></svg>
                 <span data-i18n="copy">Kopyala</span>
+              </button>
+              <button class="btn btn-speak" type="button" id="speak" aria-pressed="false">
+                <svg class="icon-speak" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 9.5h3.2L12 5.5v13l-4.8-4H4z"/><path d="M15.5 9.2a4 4 0 0 1 0 5.6M18.2 6.6a7.6 7.6 0 0 1 0 10.8"/></svg><svg class="icon-stop" aria-hidden="true" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="1.6"/></svg>
+                <span data-i18n="speak">Sesli oku</span>
               </button>
               <button class="btn" type="button" id="download" data-i18n="saveTxt">.txt kaydet</button>
               <button class="btn" type="button" id="share" hidden data-i18n="share">Paylaş</button>
@@ -257,6 +282,10 @@
           <span data-i18n="captureDetail">Dondur ve ayrıntılı oku</span>
         </button>
         <button class="btn" type="button" id="camera-copy" data-i18n="copy">Kopyala</button>
+        <button class="btn btn-speak" type="button" id="camera-speak" aria-pressed="false">
+          <svg class="icon-speak" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 9.5h3.2L12 5.5v13l-4.8-4H4z"/><path d="M15.5 9.2a4 4 0 0 1 0 5.6M18.2 6.6a7.6 7.6 0 0 1 0 10.8"/></svg><svg class="icon-stop" aria-hidden="true" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="1.6"/></svg>
+          <span data-i18n="speak">Sesli oku</span>
+        </button>
         <select id="camera-device" data-i18n-attr="aria-label:cameraDevice" aria-label="Kamera" hidden></select>
       </footer>
       <p class="camera-hint" data-i18n="cameraHint">Yazıyı çerçevenin içine getir ve sabit tut. Okunan satırlar görüntünün üzerinde işaretlenir.</p>
@@ -277,6 +306,18 @@
       <p class="muted" data-i18n="phoneScan">Telefonun kamerasıyla QR kodu okut. Açılan sayfada "Ana ekrana ekle" ile uygulama gibi kullanabilirsin.</p>
     </div>
     <p class="muted" id="phone-status"></p>
+  </dialog>
+
+  <dialog class="report" id="report-dialog" aria-labelledby="report-title">
+    <form method="dialog" class="report-form" id="report-form">
+      <h2 id="report-title" data-i18n="reportTitle">Doğrusunu yaz</h2>
+      <p class="muted" data-i18n="reportText">Hatalı yerleri düzelt. Görsel ve doğru metin, Litera'nın çalıştığı bilgisayarda testler klasörüne kaydedilir ve okumayı ölçüp iyileştirmek için kullanılır. İnternete gönderilmez.</p>
+      <textarea id="report-text" rows="9" spellcheck="true" data-i18n-attr="aria-label:reportTitle"></textarea>
+      <div class="report-actions">
+        <button class="btn" value="cancel" formnovalidate data-i18n="cancel">Vazgeç</button>
+        <button class="btn btn-primary" type="submit" id="report-save" value="save" data-i18n="reportSave">Kaydet</button>
+      </div>
+    </form>
   </dialog>
 
   <dialog class="lightbox" id="lightbox">
