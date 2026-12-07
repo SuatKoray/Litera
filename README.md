@@ -110,6 +110,9 @@ These cases run in the test suite (`tests/test_languages.py`). Real-photo result
 - **Every step visible.** The intermediate image of each preprocessing step, with its timing.
 - **Desktop app.** `Litera.exe` opens in its own window and closes cleanly. Turkish and English
   interface, light and dark theme, history, keyboard shortcuts.
+- **Searchable PDF.** *Save PDF* turns a photo or scan into a clean, upright page with the recognised
+  text invisibly on top, so it can be searched and copied in any PDF reader.
+- **Tap a word.** Tapping a box on the picture shows how sure Litera is and copies that whole line.
 - **"Read something wrong?"** Correct the text and the image is saved with it in `testler/` on this
   computer, ready for `python -m litera.bench.benchmark --dir testler`.
 - **Private.** OCR runs on your computer. History stores text only, never images. (Natural voices
@@ -204,6 +207,7 @@ litera/
 │   ├── turkish.py      Turkish letter restoration (lexicon + vowel harmony)
 │   ├── wordsplit.py    lost word gaps put back (word lists + Turkish morphology)
 │   ├── scripts.py      writing system of a text from its Unicode blocks
+│   ├── export.py       searchable PDF (cleaned page + invisible text layer)
 │   ├── pipeline.py     end-to-end flow and candidate selection
 │   ├── documents.py    images and PDF pages
 │   ├── languages.py    language and script catalogue (EN / TR names)
@@ -233,7 +237,8 @@ tests/                  pytest suite
 
 The response has the full text and, per page, words with boxes and confidence, the language used,
 timings and the image of every preprocessing step. `POST /api/live` reads one camera frame fast
-(boxes in frame coordinates). `POST /api/feedback` stores an image with its correct text in `testler/`.
+(boxes in frame coordinates). `POST /api/feedback` stores an image with its correct text in `testler/`. `POST /api/pdf` returns a
+searchable PDF.
 `GET /api/languages` lists installed models, `GET /api/health` reports both engines.
 
 ## Tests
@@ -266,6 +271,8 @@ arayüzde görülebilir.
 - **Telefondan kullan:** Araç çubuğundaki telefon düğmesi → ağa aç → QR kodu okut.
 - **Alfabeyi ve dili söyler:** Okunan metnin yazı sistemi (Latin, Kiril, Arap, Çin, Korece...) ve dili
   metnin üstünde görünür.
+- **Aranabilir PDF:** "PDF kaydet", fotoğrafı düzeltilmiş, temiz bir sayfaya çevirir; içindeki metin
+  aranabilir ve kopyalanabilir.
 
 Kamera fotoğrafına benzeyen 201 etiketli görüntüde (el yazısı, tabela, ucuz webcam, 16 dil, gerçek
 Türkçe belgeler) Litera'nın karakter doğruluğu el yazısında %96,5, tabelalarda %98,1, düşük
