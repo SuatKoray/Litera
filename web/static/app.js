@@ -1259,11 +1259,33 @@
     toast(t("copied"));
   });
   cam.speakBtn.addEventListener("click", () => speak(cam.lastText, cam.lastLang, cam.speakBtn));
+  // Several frames of a still view averaged into one: sensor noise (grain in dim
+  // light) falls by about the square root of the number of frames, the text does
+  // not move. Stops early, keeping what it has, if the camera moves.
+  async function burstFrame(count = 6) {
+    const v = cam.video;
+    if (!v.videoWidth || cam.paused || cam.motion > MOVING / 3) return null;
+    const acc = drawFrame(document.createElement("canvas"), 3000);
+    const ctx = acc.getContext("2d");
+    let n = 1;
+    for (let i = 1; i < count; i++) {
+      await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 30)));
+      const a = analyse();
+      if (!a || a.motion > 0.02) break;
+      ctx.globalAlpha = 1 / (n + 1);  // running mean: new frame weighted 1/(n+1)
+      ctx.drawImage(v, 0, 0, acc.width, acc.height);
+      n++;
+    }
+    ctx.globalAlpha = 1;
+    return n >= 3 ? acc : null;
+  }
+
   $("#camera-capture").addEventListener("click", async () => {
-    // The sharpest frame of the last moment, unless the view has changed since.
+    // A noise-free average of a still view; otherwise the sharpest frame of the
+    // last moment, unless the view has changed since.
     const s = cam.still;
     const recent = s && !cam.paused && performance.now() - s.at < 1500 && cam.motionTotal - s.view < NEW_VIEW / 2;
-    const frame = recent ? s.canvas : grabFrame(3000);
+    const frame = (await burstFrame()) || (recent ? s.canvas : grabFrame(3000));
     if (!frame) return;
     const blob = await new Promise((r) => frame.toBlob(r, "image/jpeg", 0.95));
     closeCamera();
