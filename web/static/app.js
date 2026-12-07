@@ -25,6 +25,9 @@
       noImageInHistory: "Geçmişteki kayıtlarda yalnızca metin saklanır.",
       confHigh: "Emin", confMid: "Kısmen emin", confLow: "Kontrol et",
       tapWord: "Güven skorunu görmek için bir kelimeye tıkla.",
+      savePdf: "PDF kaydet", savePdfHint: "Temizlenmiş sayfa, içinde aranabilir ve kopyalanabilir metinle",
+      pdfWorking: "PDF hazırlanıyor…", pdfSaved: "Aranabilir PDF kaydedildi.", copyLine: "Satırı kopyala",
+      lineCopied: "Satır kopyalandı.",
       wordInfo: "“{w}”: güven %{c}", text: "Metin", joinLines: "Satırları birleştir",
       copy: "Kopyala", copied: "Metin kopyalandı", saveTxt: ".txt kaydet", saved: "Metin kaydedildi",
       share: "Paylaş", newFile: "Yeni dosya", nothingToCopy: "Kopyalanacak metin yok.",
@@ -94,6 +97,9 @@
       noImageInHistory: "History keeps the text only.",
       confHigh: "Confident", confMid: "Fairly sure", confLow: "Check this",
       tapWord: "Click a word to see its confidence.",
+      savePdf: "Save PDF", savePdfHint: "The cleaned page with searchable, copyable text",
+      pdfWorking: "Preparing PDF…", pdfSaved: "Searchable PDF saved.", copyLine: "Copy line",
+      lineCopied: "Line copied.",
       wordInfo: "“{w}”: {c}% confidence", text: "Text", joinLines: "Join lines",
       copy: "Copy", copied: "Text copied", saveTxt: "Save .txt", saved: "Text saved",
       share: "Share", newFile: "New file", nothingToCopy: "There is no text to copy.",
@@ -455,8 +461,17 @@
     if (!b) return;
     el.boxes.querySelectorAll('[aria-pressed="true"]').forEach((x) => x.setAttribute("aria-pressed", "false"));
     b.setAttribute("aria-pressed", "true");
-    const w = state.doc.pages[state.page].words[+b.dataset.index];
-    el.wordInfo.textContent = t("wordInfo", { w: w.text, c: Math.round(w.conf) });
+    const words = state.doc.pages[state.page].words;
+    const w = words[+b.dataset.index];
+    el.wordInfo.textContent = t("wordInfo", { w: w.text, c: Math.round(w.conf) }) + " ";
+    // Like a lens: the whole line of the tapped word can be copied at once.
+    const line = words.filter((x) => x.line_id === w.line_id).map((x) => x.text).join(" ");
+    const copyLine = Object.assign(document.createElement("button"), { type: "button", className: "link-btn", textContent: t("copyLine") });
+    copyLine.addEventListener("click", async () => {
+      try { await navigator.clipboard.writeText(line); } catch { /* clipboard blocked */ }
+      toast(t("lineCopied"));
+    });
+    el.wordInfo.append(copyLine);
     // Select the word in the text so it can be corrected right away.
     const idx = el.text.value.indexOf(w.text);
     if (idx >= 0 && matchMedia("(min-width: 861px)").matches) {
@@ -499,6 +514,38 @@
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     toast(t("saved"));
+  });
+
+  // Searchable PDF: the cleaned page with the recognised text invisibly on top.
+  const pdfBtn = $("#save-pdf");
+  pdfBtn.addEventListener("click", async () => {
+    if (!state.file) return toast(t("reportNoImage"));
+    const base = (state.file.name ? state.file.name.replace(/\.[^.]+$/, "") : "litera") || "litera";
+    const label = pdfBtn.textContent;
+    pdfBtn.disabled = true;
+    pdfBtn.textContent = t("pdfWorking");
+    try {
+      const body = new FormData();
+      body.append("file", isPdf(state.file) ? state.file : await prepareImage(state.file), state.file.name || "page.jpg");
+      body.append("lang", (state.doc && state.doc.language) || "");
+      body.append("clean", el.pre.checked);
+      const res = await fetch("/api/pdf", { method: "POST", body });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.error ? data.error[ui] || data.error.en : `HTTP ${res.status}`);
+      }
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(await res.blob());
+      a.download = `${base}.pdf`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+      toast(t("pdfSaved"));
+    } catch (err) {
+      toast(err instanceof TypeError ? t("errOffline") : err.message);
+    } finally {
+      pdfBtn.disabled = false;
+      pdfBtn.textContent = label;
+    }
   });
 
   if (navigator.share && matchMedia("(pointer: coarse)").matches) {

@@ -14,6 +14,7 @@ import json
 import logging
 import os
 import pathlib
+import re
 import secrets
 import socket
 import sys
@@ -31,6 +32,7 @@ from starlette.staticfiles import StaticFiles
 from litera import __version__
 from litera.core import neural
 from litera.core.engines import installed_languages, tesseract_info
+from litera.core.export import searchable_pdf
 from litera.core.languages import LANGUAGES, POPULAR, SCRIPTS
 from litera.core.pipeline import AUTO, ENGINES, OcrOptions, read_live, run_document
 from litera.core.preprocess import load_image
@@ -259,6 +261,39 @@ async def live(request: Request) -> JSONResponse:
     return JSONResponse(result)
 
 
+async def pdf(request: Request) -> Response:
+    """
+    POST file (+ lang): the image or PDF as a searchable PDF, the cleaned page
+    with an invisible text layer. `lang` is the language the reading found.
+    """
+    try:
+        form = await request.form(max_files=1, max_fields=6, max_part_size=MAX_UPLOAD_MB * 1024 * 1024)
+    except Exception:  # noqa: BLE001
+        return error("too_large", 413)
+    upload = form.get("file")
+    if upload is None or not hasattr(upload, "read"):
+        return error("no_file", 400)
+    data = await upload.read()
+    if not data:
+        return error("empty_file", 400)
+    if not tesseract_info().get("available"):
+        return error("engine_missing", 503)
+    # Only language codes go to Tesseract; anything else falls back to the default.
+    lang = str(form.get("lang", ""))[:64]
+    lang = lang if re.fullmatch(r"[a-z_]+(\+[a-z_]+)*", lang) else "tur+eng"
+    try:
+        body = await run_in_threadpool(searchable_pdf, data, lang, str(form.get("clean", "true")) != "false")
+    except ValueError as exc:
+        code = str(exc) if str(exc) in ERRORS else "unsupported_image"
+        return error(code, 415)
+    except Exception:  # noqa: BLE001
+        log.exception("PDF export failed")
+        return error("internal", 500)
+    log.info("searchable PDF: %d bytes, lang=%s", len(body), lang)
+    return Response(body, media_type="application/pdf",
+                    headers={"Content-Disposition": 'attachment; filename="litera.pdf"'})
+
+
 def _save_feedback(img, truth: str, meta: dict) -> str:
     """Write <stamp>.jpg, <stamp>.txt (the correct text) and <stamp>.json into testler/."""
     FEEDBACK_DIR.mkdir(parents=True, exist_ok=True)
@@ -477,6 +512,7 @@ routes = [
     Route("/api/admin/restart", restart, methods=["POST"]),
     Route("/api/admin/neural", neural_diagnose, methods=["POST"]),
     Route("/api/feedback", feedback, methods=["POST"]),
+    Route("/api/pdf", pdf, methods=["POST"]),
     Route("/api/admin/bench", bench, methods=["GET", "POST"]),
     Mount("/samples", StaticFiles(directory=SAMPLES_DIR, check_dir=False), name="samples"),
     Route("/api/session/{action:str}/{page_id:str}", session, methods=["POST"]),

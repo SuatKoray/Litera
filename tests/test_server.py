@@ -169,3 +169,20 @@ def test_feedback_rejects_bad_input(base_url, tmp_path, monkeypatch):
     status, data = _post_file(base_url + "/api/feedback", b"<script>", "a.jpg", {"truth": "abc"})
     assert status == 415
     assert not (tmp_path / "testler").exists() or not any((tmp_path / "testler").iterdir())
+
+
+def test_searchable_pdf(base_url):
+    import pypdfium2 as pdfium
+
+    ok, png = cv2.imencode(".png", render_text("Litera aranabilir PDF denemesi"))
+    boundary = uuid.uuid4().hex
+    body = (f'--{boundary}\r\nContent-Disposition: form-data; name="lang"\r\n\r\ntur\r\n'
+            f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="a.png"\r\n'
+            f'Content-Type: image/png\r\n\r\n').encode() + png.tobytes() + f"\r\n--{boundary}--\r\n".encode()
+    req = urllib.request.Request(base_url + "/api/pdf", data=body, method="POST")
+    req.add_header("Content-Type", f"multipart/form-data; boundary={boundary}")
+    with urllib.request.urlopen(req, timeout=120) as r:
+        assert r.headers["Content-Type"] == "application/pdf"
+        data = r.read()
+    doc = pdfium.PdfDocument(data)
+    assert len(doc) == 1 and "aranabilir" in doc[0].get_textpage().get_text_range()
