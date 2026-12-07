@@ -128,8 +128,10 @@ def test_ocr_clean_turkish(base):
 @needs_tesseract
 def test_ocr_hard_case_beats_raw(base):
     hard = add_noise(add_shadow(rotate_img(base, -5), 0.6), 12)
-    raw = run_ocr(hard, OcrOptions(preprocess=False, include_images=False))
-    pro = run_ocr(hard, OcrOptions(include_images=False))
+    # Tesseract alone, with and without preprocessing (the neural engine reads
+    # colour photos well either way, so it is left out of this comparison).
+    raw = run_ocr(hard, OcrOptions(preprocess=False, engine="classic", include_images=False))
+    pro = run_ocr(hard, OcrOptions(engine="classic", include_images=False))
     assert accuracy(SAMPLE_TEXT, pro["text"]) > 90
     assert accuracy(SAMPLE_TEXT, pro["text"]) > accuracy(SAMPLE_TEXT, raw["text"]) + 20
 
@@ -383,3 +385,27 @@ def test_probe_view_keeps_print_at_full_size():
     cv2.putText(page, "TEXT HERE", (900, 2000), cv2.FONT_HERSHEY_SIMPLEX, 3, 0, 6)
     view = _probe_view(page)
     assert view.shape == (1100, 1100) and view.min() == 0  # the window with the ink, not a shrunk page
+
+
+def test_neural_layout_reads_columns_in_order():
+    from litera.core.neural import layout_lines
+
+    items = []
+    for i in range(5):  # two columns of five lines, side by side
+        items.append((10, 60 + 30 * i, 300, 80 + 30 * i, f"L{i}", 0.9))
+        items.append((420, 60 + 30 * i, 700, 80 + 30 * i, f"R{i}", 0.9))
+    items.append((10, 10, 700, 30, "Title", 0.9))  # a title across both
+    text = layout_lines(items, "neural/multi", "light").text
+    assert text.split() == ["Title", "L0", "L1", "L2", "L3", "L4", "R0", "R1", "R2", "R3", "R4"]
+
+
+def test_neural_layout_keeps_table_rows():
+    from litera.core.neural import layout_lines
+
+    items = []
+    for i in range(5):  # a table: narrow cells, read row by row
+        items.append((10, 10 + 30 * i, 90, 30 + 30 * i, f"a{i}", 0.9))
+        items.append((400, 10 + 30 * i, 460, 30 + 30 * i, f"b{i}", 0.9))
+        items.append((620, 10 + 30 * i, 700, 30 + 30 * i, f"c{i}", 0.9))
+    lines = layout_lines(items, "neural/multi", "light").text.split("\n")
+    assert lines[0] == "a0 b0 c0" and lines[4] == "a4 b4 c4"

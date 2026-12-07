@@ -289,8 +289,51 @@ def _to_output(result, model: Model, variant: str, scale: float = 1.0) -> OcrOut
     return layout_lines(items, f"neural/{model.name}", variant)
 
 
-def layout_lines(items: list[tuple], lang: str, variant: str) -> OcrOutput:
-    """(x0, y0, x1, y1, text, score 0-1) boxes -> OcrOutput with rows and paragraphs."""
+def _columns(items: list[tuple], typical_h: float, depth: int = 0) -> list[list[tuple]]:
+    """
+    Split text boxes into blocks in reading order (recursive XY-cut).
+
+    A vertical gap that no box crosses splits columns, but only when both
+    sides hold real text columns (3+ lines, each side at least a fifth of the
+    width): table cells and stray numbers keep being read row by row. Without
+    such a gap, a horizontal gap of a blank line splits the region top to
+    bottom, so a title over two columns is read first.
+    """
+    if len(items) < 6 or depth > 12:
+        return [items]
+    x0, x1 = min(it[0] for it in items), max(it[2] for it in items)
+    width = x1 - x0
+
+    def gaps(lo_i: int, hi_i: int, min_gap: float) -> list[tuple[float, float]]:
+        spans = sorted((it[lo_i], it[hi_i]) for it in items)
+        out, reach = [], spans[0][1]
+        for lo, hi in spans[1:]:
+            if lo - reach >= min_gap:
+                out.append((reach, lo))
+            reach = max(reach, hi)
+        return out
+
+    for a, b in sorted(gaps(0, 2, 1.5 * typical_h), key=lambda g: g[0] - g[1]):  # widest first
+        cut = (a + b) / 2
+        left = [it for it in items if it[2] <= cut]
+        right = [it for it in items if it[0] >= cut]
+
+        def column_like(side: list[tuple]) -> bool:
+            rows = len({round((it[1] + it[3]) / 2 / typical_h) for it in side})
+            return rows >= 3 and (max(it[2] for it in side) - min(it[0] for it in side)) >= 0.2 * width
+        if column_like(left) and column_like(right):
+            return _columns(left, typical_h, depth + 1) + _columns(right, typical_h, depth + 1)
+    cuts = [(a + b) / 2 for a, b in gaps(1, 3, 1.0 * typical_h)]  # blank lines across the region
+    if not cuts:
+        return [items]
+    bands: list[list[tuple]] = [[] for _ in range(len(cuts) + 1)]
+    for it in items:
+        bands[sum(it[1] >= c for c in cuts)].append(it)
+    return [block for band in bands if band for block in _columns(band, typical_h, depth + 1)]
+
+
+def _rows(items: list[tuple]) -> list[list[tuple]]:
+    """Boxes of one block grouped into text lines, top to bottom."""
     items = sorted(items, key=lambda it: ((it[1] + it[3]) / 2, it[0]))
     rows: list[list[tuple]] = []
     for it in items:
@@ -303,16 +346,29 @@ def layout_lines(items: list[tuple], lang: str, variant: str) -> OcrOutput:
                 rows[-1].append(it)
                 continue
         rows.append([it])
+    return rows
 
+
+def layout_lines(items: list[tuple], lang: str, variant: str) -> OcrOutput:
+    """
+    (x0, y0, x1, y1, text, score 0-1) boxes -> OcrOutput with lines, paragraphs
+    and columns in reading order (a two-column page is read column by column).
+    """
     words: list[Word] = []
     lines_text: list[str] = []
     typical_h = float(np.median([it[3] - it[1] for it in items])) if items else 1.0
+    rows = [row for block in _columns(list(items), typical_h) for row in _rows(block) + [None]]
     prev_bottom = None
     paragraph = 1
-    for n, row in enumerate(rows, 1):
+    n = 0
+    for row in rows:
+        if row is None:  # end of a block: the next one starts a new paragraph
+            prev_bottom = float("-inf")
+            continue
+        n += 1
         row.sort(key=lambda it: it[0])
         top = min(it[1] for it in row)
-        if prev_bottom is not None and top - prev_bottom > 1.2 * typical_h:
+        if prev_bottom is not None and (prev_bottom == float("-inf") or top - prev_bottom > 1.2 * typical_h):
             paragraph += 1
             lines_text.append("")  # blank line between paragraphs
         prev_bottom = max(it[3] for it in row)
