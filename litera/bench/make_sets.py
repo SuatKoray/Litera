@@ -17,6 +17,10 @@ the condition, language and writing system):
   scripts   16 languages in 12 writing systems, printed and photographed.
   lowres    some of the above as a cheap webcam sees them: 640 px wide,
             noisy, heavily compressed.
+  real      real photos and scans (optional sources): receipts from ICDAR
+            2019 SROIE (github.com/zzzDavid/ICDAR-2019-SROIE), Tesseract's
+            test pages (github.com/tesseract-ocr/test) and street signs in
+            six languages (github.com/JaidedAI/EasyOCR, examples/).
 """
 
 from __future__ import annotations
@@ -33,7 +37,7 @@ import cv2
 import numpy as np
 
 from . import camera
-from .texts import ENGLISH, HAND_FONTS_EN, HAND_FONTS_TR, SCRIPT_FONTS, SCRIPTS
+from .texts import ENGLISH, HAND_FONTS_EN, HAND_FONTS_TR, SCRIPT_FONTS, SCRIPTS, SIGNS
 
 SYSTEM_FONT_DIRS = ["/usr/share/fonts", "/usr/local/share/fonts", r"C:\Windows\Fonts"]
 SIGN_FONTS = ["DejaVuSans-Bold.ttf", "LiberationSans-Bold.ttf", "Montserrat[wght].ttf", "NotoSans[wdth,wght].ttf"]
@@ -177,11 +181,39 @@ def lowres(out: pathlib.Path, rng: np.random.Generator) -> None:
                  img_path.with_suffix(".txt").read_text(encoding="utf-8"), meta)
 
 
+def real(out: pathlib.Path, sroie: pathlib.Path | None, tess: pathlib.Path | None,
+         easyocr: pathlib.Path | None, receipts: int = 30) -> None:
+    """Real images with known text, from the checkouts given."""
+    def copy(name: str, src: pathlib.Path, text: str, meta: dict) -> None:
+        save(out / "real", name, cv2.imread(str(src)), text, {"set": "real", **meta})
+
+    if sroie:
+        for img in sorted((sroie / "data" / "img").glob("*.jpg"))[:receipts]:
+            rows = (sroie / "data" / "box" / f"{img.stem}.csv").read_text(encoding="utf-8", errors="ignore")
+            lines = [r.split(",", 8)[8].strip() for r in rows.splitlines() if len(r.split(",", 8)) == 9]
+            copy(f"receipt_{img.stem}", img, "\n".join(l for l in lines if l),
+                 {"condition": "receipt", "lang": "eng", "script": "Latin", "source": f"SROIE {img.stem}"})
+    if tess:
+        t = tess / "testing"
+        copy("book_eurotext", t / "eurotext.tif", (t / "eurotext.txt").read_text(encoding="utf-8"),
+             {"condition": "book", "script": "Latin", "source": "tesseract-ocr/test eurotext"})
+        copy("book_phototest", t / "phototest.tif", (t / "phototest.gold.txt").read_text(encoding="utf-8"),
+             {"condition": "book", "lang": "eng", "script": "Latin", "source": "tesseract-ocr/test phototest"})
+    if easyocr:
+        for f, (lang, script, text) in SIGNS.items():
+            meta = {"condition": "sign", "source": f"EasyOCR examples/{f}"}
+            meta.update({k: v for k, v in (("lang", lang), ("script", script)) if v})
+            copy(f"sign_{pathlib.Path(f).stem}", easyocr / "examples" / f, text, meta)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--out", type=pathlib.Path, default=pathlib.Path("data/bench"))
     ap.add_argument("--fonts", action="append", default=[], help="folder with font files (repeatable)")
     ap.add_argument("--ocrturk", type=pathlib.Path, required=True, help="checkout of github.com/metunlp/ocrturk")
+    ap.add_argument("--sroie", type=pathlib.Path, help="checkout of github.com/zzzDavid/ICDAR-2019-SROIE")
+    ap.add_argument("--tesseract-test", type=pathlib.Path, help="checkout of github.com/tesseract-ocr/test")
+    ap.add_argument("--easyocr", type=pathlib.Path, help="checkout of github.com/JaidedAI/EasyOCR")
     ap.add_argument("--seed", type=int, default=2026)
     ap.add_argument("--docs", type=int, default=30)
     ap.add_argument("--hand", type=int, default=48)
@@ -197,6 +229,7 @@ def main() -> None:
     scenes(tr, fonts.get(SIGN_FONTS), fonts.get(["NotoSans[wdth,wght].ttf", "DejaVuSans.ttf"]), args.out, rng, 32)
     scripts(fonts, args.out, rng)
     lowres(args.out, rng)
+    real(args.out, args.sroie, args.tesseract_test, args.easyocr)
     for d in sorted(p for p in args.out.iterdir() if p.is_dir()):
         print(f"{d.name:10} {len(list(d.glob('*.jpg')))} images")
 

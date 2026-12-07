@@ -76,3 +76,18 @@ HAND_FONTS_EN = HAND_FONTS_TR + [
     "GochiHand-Regular.ttf", "Handlee-Regular.ttf", "ReenieBeanie.ttf", "NothingYouCouldDo.ttf",
     "Delius-Regular.ttf",
 ]
+
+# Real photos of signs (github.com/JaidedAI/EasyOCR, examples/), text written
+# from the photos. (lang, script, text); None where several scripts mix.
+SIGNS = {
+    "english.png": ("eng", "Latin", "Reduce your risk of coronavirus infection:\nClean hands with soap and water\n"
+                    "or alcohol-based hand rub\nCover nose and mouth when coughing and\nsneezing with tissue or "
+                    "flexed elbow\nAvoid close contact with anyone with\ncold or flu-like symptoms\nThoroughly cook "
+                    "meat and eggs\nNo unprotected contact with live wild\nor farm animals\nWorld Health\nOrganization"),
+    "french.jpg": ("fra", "Latin", "Mairie du Ier\nPalais du LOUVRE\nLES ARTS DÉCORATIFS\nMusée du LOUVRE\nThéâtre\n"
+                   "du PALAIS-ROYAL"),
+    "chinese.jpg": (None, None, "西 愚园路 东\n315 309\nW Yuyuan Rd. E"),
+    "japanese.jpg": (None, None, "ポイ捨て禁止!\nNO LITTER\n清潔できれいな港区を\n港区 MINATO CITY"),
+    "korean.png": (None, None, "서울 평양\nSeoul Pyeongyang\n56Km 205Km"),
+    "thai.jpg": ("tha", "Thai", "เส้นทางลัด\nเพชรบุรี"),
+}
