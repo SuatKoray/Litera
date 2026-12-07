@@ -670,13 +670,29 @@ def _turkish_tesseract(result: OcrOutput, auto: bool) -> OcrOutput:
         return result
     if auto:
         top = latin_scores(result.text).most_common(1)
-        if not top or top[0][0] not in ("tur", "aze"):
+        if not top or top[0][0] not in ("tur", "aze") or top[0][1] < STRONG_GUESS:
             return result
     words = [Word(turkish.restore(w.text, keep_known=True), w.conf, w.x, w.y, w.w, w.h, w.line_id)
              for w in result.words]
     if all(a.text == b.text for a, b in zip(words, result.words)):
         return result
     return OcrOutput(result.engine, result.variant, result.lang, compose_text(words), words, result.mean_conf)
+
+
+_TR_ONLY = str.maketrans({"İ": "I", "ı": "i"})
+
+
+def _drop_turkish_dots(result: OcrOutput, language: str | None) -> OcrOutput:
+    """
+    "TERMİNAL" in an English receipt: the Turkish model that reads alongside
+    English sometimes writes İ or ı for I and i. When the text is not Turkish
+    (or Azerbaijani) and has no other Turkish letters, they are put back.
+    """
+    if language in ("tur", "aze") or not re.search("[İı]", result.text) or re.search("[ğĞşŞ]", result.text):
+        return result
+    words = [Word(w.text.translate(_TR_ONLY), w.conf, w.x, w.y, w.w, w.h, w.line_id) for w in result.words]
+    return OcrOutput(result.engine, result.variant, result.lang, result.text.translate(_TR_ONLY), words,
+                     result.mean_conf)
 
 
 def read_live(img: np.ndarray, opts: OcrOptions) -> dict:
@@ -717,6 +733,10 @@ def read_live(img: np.ndarray, opts: OcrOptions) -> dict:
         best = _name_language(_turkish_letters(_confident_only(best, min_conf=50), explicit), explicit)
     text = _tidy(best.text, best.lang) if best else ""
     info = script_info(text, best.lang, explicit=opts.lang != AUTO) if best and text else {}
+    if info:
+        best = _drop_turkish_dots(OcrOutput(best.engine, best.variant, best.lang, text, best.words, best.mean_conf),
+                                  info["language"])
+        text = best.text
     return {
         "text": text,
         "language": info.get("language", ""),
@@ -801,11 +821,13 @@ def read_page(img: np.ndarray, opts: OcrOptions) -> dict:
     best.text = _tidy(best.text, best.lang)
     t_ocr = time.perf_counter()
 
+    info = script_info(best.text, best.lang, explicit=not auto)
+    best = _drop_turkish_dots(best, info["language"])
     page = {
         "text": best.text,
         "engine": best.engine,
         "model": best.lang,
-        **script_info(best.text, best.lang, explicit=not auto),
+        **info,
         "auto_language": auto,
         "variant": best.variant,
         "mean_confidence": best.mean_conf,

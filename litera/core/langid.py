@@ -85,9 +85,22 @@ def latin_scores(text: str) -> Counter[str]:
         hits = sum(1 for w in words if w in stop)
         if hits:
             scores[lang] += hits / len(words) * 10
-    lowered = text.lower()
     for lang, letters in LETTERS.items():
-        n = sum(lowered.count(ch) for ch in letters.lower())
+        n = sum(text.count(ch) for ch in _BOTH_CASES[lang])
         if n:
             scores[lang] += min(n, 10) * 0.4
     return scores
+
+
+def _both_cases(letters: str) -> str:
+    # Each distinctive letter in both cases, one character each. (Python lowers
+    # "İ" to "i" + a combining dot, which would make every "i" count as Turkish.)
+    out = set()
+    for ch in letters:
+        for form in (ch, ch.lower(), ch.upper()):
+            if len(form) == 1 and form not in "iI":
+                out.add(form)
+    return "".join(sorted(out))
+
+
+_BOTH_CASES = {lang: _both_cases(letters) for lang, letters in LETTERS.items()}
