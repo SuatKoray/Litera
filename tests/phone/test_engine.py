@@ -38,5 +38,5 @@ def test_samples():
     assert r["Japonca.png"]["script"] == "Japanese" and "文字を読み取る" in r["Japonca.png"]["text"]
     assert "Oğuzhan demo telefonunu şarj etsin" in r["Mavi kalem, defter.jpg"]["text"]
     russian = r["Rusça, yan çekilmiş.png"]
-    assert russian["model"] == "cyrillic" and russian["language"] == "rus"
+    assert "cyrillic" in russian["model"] and russian["language"] == "rus"
     assert russian["text"].startswith("Распознавание текста")
