@@ -14,8 +14,6 @@ from __future__ import annotations
 import functools
 import http.server
 import pathlib
-import shutil
-import subprocess
 import sys
 import tempfile
 import threading
@@ -42,10 +40,19 @@ def serve(site: pathlib.Path) -> tuple[str, http.server.ThreadingHTTPServer]:
 
 
 def camera_video(image: pathlib.Path) -> pathlib.Path:
+    """A still image as a Motion-JPEG file for Chromium's fake camera (1280x720)."""
+    import cv2
+    import numpy as np
+
+    img = cv2.imdecode(np.fromfile(str(image), np.uint8), cv2.IMREAD_COLOR)
+    s = min(1280 / img.shape[1], 720 / img.shape[0])
+    img = cv2.resize(img, None, fx=s, fy=s, interpolation=cv2.INTER_AREA)
+    frame = np.full((720, 1280, 3), 255, np.uint8)
+    y, x = (720 - img.shape[0]) // 2, (1280 - img.shape[1]) // 2
+    frame[y:y + img.shape[0], x:x + img.shape[1]] = img
+    jpg = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 90])[1].tobytes()
     out = pathlib.Path(tempfile.mkdtemp()) / "camera.mjpeg"
-    subprocess.run(["ffmpeg", "-loglevel", "error", "-loop", "1", "-i", str(image), "-t", "8", "-r", "15",
-                    "-vf", "scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2:white",
-                    "-q:v", "3", str(out)], check=True)
+    out.write_bytes(jpg * 120)
     return out
 
 
