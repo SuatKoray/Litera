@@ -355,7 +355,16 @@ func waitForServer(port int, timeout time.Duration, serverDone <-chan error) boo
 	return false
 }
 
+// preferredPort keeps Litera's address the same from one run to the next, so
+// a phone that opened it over Wi-Fi (or saved it to its home screen) finds it
+// again. Another free port is used when it is taken.
+const preferredPort = 8765
+
 func freePort() (int, error) {
+	if l, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", preferredPort)); err == nil {
+		l.Close()
+		return preferredPort, nil
+	}
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		return 0, err

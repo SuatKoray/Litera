@@ -123,6 +123,7 @@ def test_samples_listed_and_served(base_url):
 def test_network_info(base_url):
     status, data = _get(base_url + "/api/network")
     assert status == 200 and data["lan"] is False and data["url"] is None
+    assert data["app_url"].startswith("https://")  # the phone app works without the local network
 
 
 @pytest.mark.skipif(not tesseract_info()["available"], reason="Tesseract is not installed")

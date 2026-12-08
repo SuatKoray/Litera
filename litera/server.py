@@ -361,11 +361,18 @@ async def samples(_: Request) -> JSONResponse:
     return JSONResponse({"items": [{"name": n, "url": f"/samples/{n}"} for n in items]})
 
 
+# The phone app: the same interface with the engine running on the phone itself
+# (web/static/local, published by .github/workflows/pages.yml).
+PHONE_APP_URL = "https://suatkoray.github.io/litera/"
+
+
 def _qr_svg(text: str) -> str | None:
+    # Pure black on white with the standard 4-module quiet zone: phone cameras
+    # read it from a screen at an angle and in a dark theme.
     try:
         import segno
 
-        return segno.make(text, error="m").svg_inline(scale=6, border=2, dark="#172238", light="#ffffff")
+        return segno.make(text, error="m").svg_inline(scale=8, border=4, dark="#000000", light="#ffffff")
     except Exception:  # noqa: BLE001
         return None
 
@@ -382,7 +389,7 @@ async def network(request: Request) -> JSONResponse:
     ip = lan_ip()
     url = f"http://{ip}:{lifetime.port}/" if (lifetime.lan and ip) else None
     return JSONResponse({"lan": lifetime.lan, "url": url, "qr": _qr_svg(url) if url else None,
-                         "managed": lifetime.managed})
+                         "managed": lifetime.managed, "app_url": PHONE_APP_URL, "app_qr": _qr_svg(PHONE_APP_URL)})
 
 
 def _schedule_restart() -> None:

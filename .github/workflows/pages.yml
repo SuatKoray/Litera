@@ -53,6 +53,9 @@ jobs:
   deploy:
     needs: build
     runs-on: ubuntu-latest
+    # Until Pages is switched on for the repository (Settings > Pages > Source:
+    # GitHub Actions) there is nowhere to deploy to; the build above still runs.
+    continue-on-error: true
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
