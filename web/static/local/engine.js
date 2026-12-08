@@ -508,42 +508,54 @@
         }
         flips.forEach((f, i) => { if (f) { crops[i] = rotate180(crops[i]); rotated[i].r180 = true; } });
       }
-      const upright = pageOrientation(rotated, crops, img.width, img.height - 2 * pad);
       timings.crop = Math.round(now() - t1);
       const t2 = now();
       const model = opts.model && hasModel(`rec:${opts.model}`) ? opts.model : "multi";
       const recs = crops.length ? await recognize(crops, model) : [];
       recs.forEach((r) => { if (r) r.model = model; });
       // Lines the multilingual model could not really read (nothing, a few
-      // characters for a long line, or low confidence) may be in another
-      // alphabet: the single-alphabet models read them, and a reading in the
-      // model's own script that is clearly better replaces it, line by line
-      // (a Korean sign with an English line keeps both).
+      // characters for a long line, low confidence) or read in an alphabet
+      // that has a model of its own (Greek, ...) are read again with the
+      // single-alphabet models, each line also turned around (the orientation
+      // classifier misjudges alphabets it was not trained on, Devanagari's top
+      // bar for one). The best reading of a line in the model's own script
+      // wins, line by line: a Korean sign with an English line keeps both.
       const used = new Set();
       if (!opts.model && opts.probe && opts.probe.length && crops.length) {
-        let weak = crops.map((_, i) => i).filter((i) => {
+        const scriptOf = (r) => (r && r.text.trim() ? detectScript(r.text).script : null);
+        let cand = crops.map((_, i) => i).filter((i) => {
           const r = recs[i], n = r ? [...r.text.trim()].length : 0;
-          return !r || r.conf < 0.6 || n < 0.35 * expectedChars(crops[i]);
+          return !r || r.conf < 0.6 || n < 0.35 * expectedChars(crops[i]) || !!SCRIPT_MODEL[scriptOf(r)];
         });
-        // Many weak lines suggest another alphabet; a few among many good ones, a blurred line.
-        const download = weak.length >= Math.max(1, 0.3 * crops.length);
-        weak = weak.sort((a, b) => crops[b].width * crops[b].height - crops[a].width * crops[a].height).slice(0, 8);
-        // Every model gets its chance at each line (a model can misread another
-        // alphabet as its own: Hindi as Arabic); the best reading of a line wins.
-        // A line read well (0.9) is settled and not tried further.
-        for (const m of opts.probe) {
-          if (!weak.length) break;
-          if (!(await opts.canUse(m, { download }))) continue;
-          const r = await recognize(weak.map((i) => crops[i]), m);
-          weak.forEach((i, k) => {
-            const cand = r[k];
-            if (!cand || !cand.text.trim() || detectScript(cand.text).script !== MODEL_SCRIPT[m]) return;
-            if (lineQuality(cand, crops[i]) > lineQuality(recs[i], crops[i]) + 0.1) recs[i] = { ...cand, model: m };
+        // Many such lines suggest another alphabet; a few among many good ones, a blurred line.
+        const download = cand.length >= Math.max(1, 0.3 * crops.length);
+        cand = cand.sort((a, b) => crops[b].width * crops[b].height - crops[a].width * crops[a].height).slice(0, 12);
+        const hinted = [...new Set(cand.map((i) => SCRIPT_MODEL[scriptOf(recs[i])]).filter(Boolean))];
+        const order = [...hinted.filter((m) => opts.probe.includes(m)), ...opts.probe.filter((m) => !hinted.includes(m))];
+        const turned = new Map(cand.map((i) => [i, rotate180(crops[i])]));
+        const attempt = async (m) => {
+          const r = await recognize([...cand.map((i) => crops[i]), ...cand.map((i) => turned.get(i))], m);
+          cand.forEach((i, k) => {
+            for (const [res, flip] of [[r[k], false], [r[k + cand.length], true]]) {
+              if (!res || !res.text.trim()) continue;
+              if (m !== model && detectScript(res.text).script !== MODEL_SCRIPT[m]) continue;
+              if (lineQuality(res, crops[i]) > lineQuality(recs[i], crops[i]) + 0.1) recs[i] = { ...res, model: m, flip };
+            }
           });
-          weak = weak.filter((i) => lineQuality(recs[i], crops[i]) < 0.9);
+          cand = cand.filter((i) => lineQuality(recs[i], crops[i]) < 0.9);  // read well: settled
+        };
+        if (cand.length) await attempt(model);
+        for (const m of order) {
+          if (!cand.length) break;
+          if (await opts.canUse(m, { download })) await attempt(m);
         }
-        recs.forEach((r) => { if (r && r.model !== model) used.add(r.model); });
+        recs.forEach((r, i) => {
+          if (!r) return;
+          if (r.model !== model) used.add(r.model);
+          if (r.flip) { crops[i] = turned.get(i); rotated[i].r180 = !rotated[i].r180; }
+        });
       }
+      const upright = pageOrientation(rotated, crops, img.width, img.height - 2 * pad);
       timings.recognize = Math.round(now() - t2);
 
       const items = [];

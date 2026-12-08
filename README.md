@@ -45,6 +45,18 @@ On document pages the order-free word score is 87.5 %: most of the remaining gap
 tables and multi-column layouts, not misread words.
 Reproduce with `python -m litera.bench.make_sets` and `python -m litera.bench.benchmark --sets data/bench`.
 
+**On the phone.** The phone app reads the same images with its own engine (the same neural models,
+no Tesseract), measured with `tests/phone/bench.py`:
+
+| Set | Litera on Windows | Phone app |
+|---|---:|---:|
+| Turkish handwriting | 96.5 % | **97.2 %** |
+| English handwriting | 85.6 % | **99.4 %** |
+| Signs and screens | 98.1 % | **98.5 %** |
+| Cheap webcam | 98.2 % | **98.3 %** |
+| 16 languages in 12 writing systems | **94.0 %** | 87.2 % (no models for Hebrew, Armenian, Georgian) |
+| Real Turkish document pages | **83.4 %** | 73.7 % (also reads figure labels the reference leaves out) |
+
 ### What preprocessing alone does
 
 On 40 deliberately degraded test images, preprocessing raises Tesseract's character accuracy from
@@ -298,7 +310,9 @@ arayüzde görülebilir.
 
 Kamera fotoğrafına benzeyen 201 etiketli görüntüde (el yazısı, tabela, ucuz webcam, 16 dil, gerçek
 Türkçe belgeler) Litera'nın karakter doğruluğu el yazısında %96,5, tabelalarda %98,1, düşük
-çözünürlüklü kamerada %98,2'dir; yalnız Tesseract bu görüntülerde %30–58 arasında kalır.
+çözünürlüklü kamerada %98,2'dir; yalnız Tesseract bu görüntülerde %30–58 arasında kalır. Telefon
+uygulaması aynı görüntülerde Türkçe el yazısında %97,2, İngilizce el yazısında %99,4, tabelalarda
+%98,5 doğruluğa ulaşır.
 
 **Kurulum:** `Litera.exe`'ye çift tıklayın. İlk açılışta gerekli her şey yalnızca `Litera` klasörünün
 içine indirilir. Kaldırmak için klasörü silmeniz yeterlidir.
