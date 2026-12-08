@@ -47,13 +47,19 @@
       step_orientation: ["Yön düzeltme", "Metin {rotation}° döndürülerek düz hale getirildi."],
       step_deskew: ["Eğiklik düzeltme", "Satırlar {angle}° döndürülerek yataylandı."],
       step_binary: ["İkili görüntü", "Uyarlamalı + Otsu eşikleme, lekeler temizlendi."],
+      step_detect: ["Metin bölgeleri (DBNet)", "Yapay zekâ her noktanın yazı olma olasılığını hesapladı (sıcak renkler); {boxes} satır bulundu."],
+      step_lines: ["Satırlar okundu", "{lines} satır düzeltilip tanındı ({model} modeli), telefonda."],
       liveScan: "Canlı tara", liveScanLong: "Kamerayla canlı tara", trySamples: "Örnekle dene:",
       engine: "OCR motoru", engineAuto: "Otomatik (en iyisini seç)", engineClassic: "Basılı yazı (Tesseract)",
       engineNeural: "El yazısı ve fotoğraf (yapay zekâ)", engineNameNeural: "Yapay zekâ", engineNameClassic: "Tesseract",
       theme: "Tema", themeSystem: "Sistem", themeLight: "Açık", themeDark: "Koyu",
       phoneTitle: "Telefondan kullan", phoneText: "Telefon bu bilgisayarla aynı Wi-Fi ağında olmalı. Açınca Windows izin sorarsa \"İzin ver\"i seç.",
       phoneToggle: "Ağdaki cihazlara aç", phoneToggleHint: "Kapalıyken Litera'ya yalnızca bu bilgisayardan erişilir.",
-      phoneScan: "Telefonun kamerasıyla QR kodu okut. Açılan sayfada \"Ana ekrana ekle\" ile uygulama gibi kullanabilirsin.",
+      phoneScan: "Telefonun kamerasıyla QR kodu okut. Okul ve kafe ağları cihazların birbirini görmesini çoğu zaman engeller; o zaman telefonun internet paylaşımına bağlan.",
+      phoneAppText: "Telefonun kamerasıyla okut. Litera telefonda kendi başına çalışır: Wi-Fi ya da bu bilgisayar gerekmez, fotoğraflar telefondan çıkmaz.",
+      phoneInstall: "Uygulama gibi kullanmak için: Android'de menüden \"Ana ekrana ekle\" ya da \"Uygulamayı yükle\", iPhone'da Paylaş → \"Ana Ekrana Ekle\".",
+      phoneAppHere: "Bu adresi başka bir telefonda açmak için QR kodu okut.",
+      phoneLanTitle: "Bu bilgisayarın gücüyle oku (aynı Wi-Fi)",
       phoneRestarting: "Litera yeniden başlatılıyor…", phoneOffline: "Ağ bağlantısı bulunamadı. Bilgisayarın Wi-Fi'ye bağlı mı?",
       phoneNotHere: "Bu ayar yalnızca Litera'nın çalıştığı bilgisayardan değiştirilebilir.",
       liveText: "Okunan metin", pause: "Duraklat", resume: "Devam", captureDetail: "Dondur ve ayrıntılı oku",
@@ -119,13 +125,19 @@
       step_orientation: ["Orientation", "Text rotated {rotation}° to stand upright."],
       step_deskew: ["Skew correction", "Lines rotated {angle}° to be horizontal."],
       step_binary: ["Binary image", "Adaptive + Otsu thresholding, specks removed."],
+      step_detect: ["Text regions (DBNet)", "The network scored every point for being text (warm colours); {boxes} lines found."],
+      step_lines: ["Lines read", "{lines} lines straightened and recognised ({model} model), on the phone."],
       liveScan: "Live scan", liveScanLong: "Scan live with the camera", trySamples: "Try a sample:",
       engine: "OCR engine", engineAuto: "Automatic (pick the best)", engineClassic: "Printed text (Tesseract)",
       engineNeural: "Handwriting and photos (AI)", engineNameNeural: "AI", engineNameClassic: "Tesseract",
       theme: "Theme", themeSystem: "System", themeLight: "Light", themeDark: "Dark",
       phoneTitle: "Use from a phone", phoneText: "The phone must be on the same Wi-Fi as this computer. If Windows asks, choose \"Allow\".",
       phoneToggle: "Open to devices on the network", phoneToggleHint: "When off, Litera is reachable from this computer only.",
-      phoneScan: "Scan the QR code with the phone's camera. Use \"Add to Home Screen\" to keep it like an app.",
+      phoneScan: "Scan the QR code with the phone's camera. School and café networks often keep devices from seeing each other; then join the phone's hotspot.",
+      phoneAppText: "Scan it with the phone's camera. Litera runs on the phone by itself: no Wi-Fi or computer needed, photos never leave the phone.",
+      phoneInstall: "To keep it like an app: on Android, \"Add to Home screen\" or \"Install app\" in the menu; on iPhone, Share → \"Add to Home Screen\".",
+      phoneAppHere: "Scan the QR code to open this address on another phone.",
+      phoneLanTitle: "Read with this computer's power (same Wi-Fi)",
       phoneRestarting: "Restarting Litera…", phoneOffline: "No network connection found. Is this computer on Wi-Fi?",
       phoneNotHere: "This can only be changed on the computer running Litera.",
       liveText: "Recognised text", pause: "Pause", resume: "Resume", captureDetail: "Freeze and read in detail",
@@ -318,7 +330,7 @@
 
     state.file = file;
     if (speech.button && speech.button.id === "speak") stopSpeaking();
-    el.workingImg.src = isPdf(file) ? "/static/icons/icon-512.png" : URL.createObjectURL(file);
+    el.workingImg.src = isPdf(file) ? "static/icons/icon-512.png" : URL.createObjectURL(file);
     el.workingText.textContent = isPdf(file) ? t("workingPdf") : t("working");
     show(el.working);
     setStatus(t("working"));
@@ -615,7 +627,7 @@
       b.setAttribute("aria-current", h.id === state.historyId);
       const img = document.createElement("img");
       img.alt = "";
-      img.src = h.thumb || "/static/icons/icon-64.png";
+      img.src = h.thumb || "static/icons/icon-64.png";
       const meta = document.createElement("span");
       const title = document.createElement("strong");
       title.textContent = (h.text || "—").split("\n").find((l) => l.trim()) || "—";
@@ -733,7 +745,7 @@
         b.className = "sample";
         const img = document.createElement("img");
         img.alt = "";
-        img.src = it.url.endsWith(".pdf") ? "/static/icons/icon-64.png" : it.url;
+        img.src = it.url.endsWith(".pdf") ? "static/icons/icon-64.png" : it.url;
         const label = document.createElement("span");
         label.textContent = it.name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ");
         b.append(img, label);
@@ -1301,6 +1313,16 @@
   async function refreshPhone() {
     try {
       const info = await fetch("/api/network", { cache: "no-store" }).then((r) => r.json());
+      // The phone app (reads on the phone itself) comes first; the desktop can
+      // also open itself to the local network.
+      const appUrl = info.local ? info.url : info.app_url;
+      const appQr = info.local ? info.qr : info.app_qr;
+      $("#phone-app").hidden = !appUrl;
+      $("#phone-app-img").innerHTML = appQr || "";
+      $("#phone-app-url").textContent = appUrl || "";
+      $("#phone-app-url").href = appUrl || "#";
+      $("#phone-app p").textContent = info.local ? t("phoneAppHere") : t("phoneAppText");
+      if (info.local) return;
       phone.toggle.checked = info.lan;
       phone.qr.hidden = !info.url;
       $("#phone-qr-img").innerHTML = info.qr || "";
@@ -1309,7 +1331,8 @@
       phone.status.textContent = info.lan && !info.url ? t("phoneOffline") : "";
       phone.toggle.disabled = !["127.0.0.1", "localhost", "[::1]"].includes(location.hostname);
       if (phone.toggle.disabled) phone.status.textContent = t("phoneNotHere");
-    } catch { /* server restarting */ }
+      if (info.lan) $("#phone-lan-box").open = true;
+    } catch { phone.status.textContent = t("errOffline"); }
   }
   $("#phone-open").addEventListener("click", () => { refreshPhone(); phone.dialog.showModal(); });
   phone.dialog.addEventListener("click", (e) => { if (e.target === phone.dialog) phone.dialog.close(); });
@@ -1332,7 +1355,7 @@
   });
 
   /* ---------------------------------------------------------------- PWA */
-  if ("serviceWorker" in navigator && window.isSecureContext) navigator.serviceWorker.register("/sw.js").catch(() => {});
+  if ("serviceWorker" in navigator && window.isSecureContext) navigator.serviceWorker.register("sw.js").catch(() => {});
 
   applyStrings();
   showRate();

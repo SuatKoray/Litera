@@ -6,22 +6,22 @@
   <title>Litera</title>
   <meta name="description" content="Photo to text in 100+ languages.">
   <meta name="theme-color" content="#172238">
-  <link rel="manifest" href="/manifest.webmanifest">
-  <link rel="icon" type="image/png" sizes="64x64" href="/static/icons/icon-64.png">
-  <link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/png" sizes="64x64" href="static/icons/icon-64.png">
+  <link rel="apple-touch-icon" href="static/icons/apple-touch-icon.png">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="Litera">
-  <link rel="stylesheet" href="/static/app.css">
+  <link rel="stylesheet" href="static/app.css">
   <script>
     try { const t = JSON.parse(localStorage.getItem("litera.theme")); if (t === "light" || t === "dark") document.documentElement.dataset.theme = t; } catch {}
   </script>
 </head>
 <body>
   <header class="toolbar">
-    <a class="brand" href="/" aria-label="Litera">
-      <img src="/static/icons/icon-64.png" alt="" width="28" height="28">
+    <a class="brand" href="./" aria-label="Litera">
+      <img src="static/icons/icon-64.png" alt="" width="28" height="28">
       <span>Litera</span>
     </a>
 
@@ -43,7 +43,7 @@
           <span data-i18n="settings">Ayarlar</span>
         </summary>
         <div class="menu-panel">
-          <label class="field">
+          <label class="field desktop-only">
             <span data-i18n="layout">Sayfa düzeni</span>
             <select id="opt-psm">
               <option value="3" data-i18n="psm3">Otomatik</option>
@@ -53,7 +53,7 @@
               <option value="11" data-i18n="psm11">Dağınık yazı (tabela, etiket)</option>
             </select>
           </label>
-          <label class="field">
+          <label class="field desktop-only">
             <span data-i18n="engine">OCR motoru</span>
             <select id="opt-engine">
               <option value="auto" data-i18n="engineAuto">Otomatik (en iyisini seç)</option>
@@ -61,11 +61,11 @@
               <option value="neural" data-i18n="engineNeural">El yazısı ve fotoğraf (yapay zekâ)</option>
             </select>
           </label>
-          <label class="check">
+          <label class="check desktop-only">
             <input type="checkbox" id="opt-pre" checked>
             <span><b data-i18n="enhance">Görüntüyü iyileştir</b><small data-i18n="enhanceHint">Gölge, ışık, eğiklik ve gürültü düzeltilir. Farkı görmek için kapatıp deneyin.</small></span>
           </label>
-          <label class="check">
+          <label class="check desktop-only">
             <input type="checkbox" id="opt-doc" checked>
             <span><b data-i18n="docDetect">Belgeyi algıla</b><small data-i18n="docDetectHint">Açılı çekilmiş kâğıdı kenarlarından bulup düzleştirir.</small></span>
           </label>
@@ -215,7 +215,7 @@
           <section class="pane pane-text" id="pane-text" aria-labelledby="text-title">
             <header class="pane-head">
               <h2 id="text-title" data-i18n="text">Metin</h2>
-              <button class="tool tool-label" type="button" id="report" data-i18n-attr="aria-label:report">
+              <button class="tool tool-label desktop-only" type="button" id="report" data-i18n-attr="aria-label:report">
                 <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 21V4.5M5 4.5h11l-2 4 2 4H5"/></svg>
                 <span data-i18n="report">Yanlış mı okudu?</span>
               </button>
@@ -236,7 +236,7 @@
                 <span data-i18n="speak">Sesli oku</span>
               </button>
               <button class="btn" type="button" id="download" data-i18n="saveTxt">.txt kaydet</button>
-              <button class="btn" type="button" id="save-pdf" data-i18n="savePdf" data-i18n-attr="title:savePdfHint">PDF kaydet</button>
+              <button class="btn desktop-only" type="button" id="save-pdf" data-i18n="savePdf" data-i18n-attr="title:savePdfHint">PDF kaydet</button>
               <button class="btn" type="button" id="share" hidden data-i18n="share">Paylaş</button>
               <button class="btn btn-quiet" type="button" id="new-scan" data-i18n="newFile">Yeni dosya</button>
             </footer>
@@ -296,17 +296,26 @@
   <dialog class="phone" id="phone" aria-labelledby="phone-title">
     <form method="dialog"><button class="tool lightbox-close" data-i18n-attr="aria-label:close" aria-label="Kapat">✕</button></form>
     <h2 id="phone-title" data-i18n="phoneTitle">Telefondan kullan</h2>
-    <p class="muted" data-i18n="phoneText">Telefon bu bilgisayarla aynı Wi-Fi ağında olmalı. Açınca Windows izin sorarsa "İzin ver"i seç.</p>
-    <label class="check">
-      <input type="checkbox" id="phone-lan">
-      <span><b data-i18n="phoneToggle">Ağdaki cihazlara aç</b><small data-i18n="phoneToggleHint">Kapalıyken Litera'ya yalnızca bu bilgisayardan erişilir.</small></span>
-    </label>
-    <div class="phone-qr" id="phone-qr" hidden>
-      <div id="phone-qr-img"></div>
-      <a id="phone-url" target="_blank" rel="noopener"></a>
-      <p class="muted" data-i18n="phoneScan">Telefonun kamerasıyla QR kodu okut. Açılan sayfada "Ana ekrana ekle" ile uygulama gibi kullanabilirsin.</p>
+    <div class="phone-qr" id="phone-app" hidden>
+      <div class="qr" id="phone-app-img"></div>
+      <a id="phone-app-url" target="_blank" rel="noopener"></a>
+      <p class="muted" data-i18n="phoneAppText">Telefonun kamerasıyla okut. Litera telefonda kendi başına çalışır: Wi-Fi ya da bu bilgisayar gerekmez, fotoğraflar telefondan çıkmaz.</p>
+      <p class="muted" data-i18n="phoneInstall">Uygulama gibi kullanmak için: Android'de menüden "Ana ekrana ekle" ya da "Uygulamayı yükle", iPhone'da Paylaş → "Ana Ekrana Ekle".</p>
     </div>
-    <p class="muted" id="phone-status"></p>
+    <details class="phone-lan desktop-only" id="phone-lan-box">
+      <summary data-i18n="phoneLanTitle">Bu bilgisayarın gücüyle oku (aynı Wi-Fi)</summary>
+      <p class="muted" data-i18n="phoneText">Telefon bu bilgisayarla aynı Wi-Fi ağında olmalı. Açınca Windows izin sorarsa "İzin ver"i seç.</p>
+      <label class="check">
+        <input type="checkbox" id="phone-lan">
+        <span><b data-i18n="phoneToggle">Ağdaki cihazlara aç</b><small data-i18n="phoneToggleHint">Kapalıyken Litera'ya yalnızca bu bilgisayardan erişilir.</small></span>
+      </label>
+      <div class="phone-qr" id="phone-qr" hidden>
+        <div class="qr" id="phone-qr-img"></div>
+        <a id="phone-url" target="_blank" rel="noopener"></a>
+        <p class="muted" data-i18n="phoneScan">Telefonun kamerasıyla QR kodu okut. Okul ve kafe ağları cihazların birbirini görmesini çoğu zaman engeller; o zaman telefonun internet paylaşımına bağlan.</p>
+      </div>
+      <p class="muted" id="phone-status"></p>
+    </details>
   </dialog>
 
   <dialog class="report" id="report-dialog" aria-labelledby="report-title">
@@ -330,6 +339,6 @@
 
   <div class="toast" id="toast" role="status" hidden></div>
 
-  <script src="/static/app.js" defer></script>
+  <script src="static/app.js" defer></script>
 </body>
 </html>
