@@ -97,8 +97,10 @@
         }
       }
       if (restored === null || restored === low) return word;
-      for (let i = 0; i < low.length; i++) {
-        if ("çğıöşü".includes(low[i]) && restored[i] !== low[i]) return word;  // letters the reader did write stay
+      // Turkish letters the reader did write stay (a capital I may be İ).
+      const orig = [...word], rest = [...restored];
+      for (let i = 0; i < orig.length; i++) {
+        if ("çğıöşüÇĞİÖŞÜ".includes(orig[i]) && lowerTr(orig[i]) !== rest[i]) return word;
       }
       if (word === word.toUpperCase() && word !== word.toLowerCase()) return upperTr(restored);
       if (word[0] !== word[0].toLowerCase()) return upperTr(restored[0]) + restored.slice(1);
@@ -109,6 +111,9 @@
       restoreWord,
       restore: (text) => text.replace(WORD, (m) => restoreWord(m)),
       size: words.size,
+      words, unique,
+      /** Is this a Turkish word, possibly written without its Turkish letters? */
+      knows: (w) => { const low = lowerTr(w); return words.has(low) || unique.has(fold(low)) || best.has(fold(low)); },
     };
   }
 

@@ -363,7 +363,7 @@ async def samples(_: Request) -> JSONResponse:
 
 # The phone app: the same interface with the engine running on the phone itself
 # (web/static/local, published by .github/workflows/pages.yml).
-PHONE_APP_URL = "https://suatkoray.github.io/litera/"
+PHONE_APP_URL = "https://suatkoray.github.io/Litera/"
 
 
 def _qr_svg(text: str) -> str | None:

@@ -2,7 +2,7 @@ name: phone app
 
 # Builds the phone app (Litera's interface with the on-device engine, see
 # tools/build_site.py), checks that it reads the sample images, and publishes
-# it on GitHub Pages: https://suatkoray.github.io/litera/
+# it on GitHub Pages: https://suatkoray.github.io/Litera/
 
 on:
   push:
@@ -47,7 +47,6 @@ jobs:
           LITERA_PHONE_MODELS: build/models
         run: python -m pytest -q tests/phone
       - name: Open the app in a browser (phone screen) and read samples
-        continue-on-error: true
         run: |
           pip install playwright
           python -m playwright install --with-deps chromium > /dev/null

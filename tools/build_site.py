@@ -66,7 +66,7 @@ PHONE_LANGUAGES = {
 }
 POPULAR = ["tur", "eng", "deu", "fra", "spa", "ara", "rus", "chi_sim", "jpn", "kor"]
 
-ENGINE_FILES = ["engine.js", "turkish.js", "local.js"]
+ENGINE_FILES = ["engine.js", "turkish.js", "words.js", "local.js"]
 
 
 def engine_data() -> dict:
@@ -158,7 +158,9 @@ def build(out: pathlib.Path, ort_dist: pathlib.Path, models: pathlib.Path, url: 
             entry["chars"] = chars
         manifest[name] = entry
     (out / "static" / "local" / "models.json").write_text(json.dumps(manifest, indent=1), encoding="utf-8")
+    # Word lists (gzip; served under a neutral name so no server re-encodes them).
     shutil.copy(ROOT / "litera" / "data" / "tr_words.txt.gz", out / "static" / "local" / "tr_words.dat")
+    shutil.copy(ROOT / "litera" / "data" / "en_words.txt.gz", out / "static" / "local" / "en_words.dat")
     (out / "static" / "local" / "data.json").write_text(json.dumps(engine_data(), ensure_ascii=False), encoding="utf-8")
 
     # Sample images (not PDFs: the phone engine reads images).
@@ -194,7 +196,7 @@ def main() -> None:
     ap.add_argument("--ort", type=pathlib.Path, help="onnxruntime-web's dist folder")
     ap.add_argument("--models", type=pathlib.Path, help="folder with the models (see --download)")
     ap.add_argument("--download", type=pathlib.Path, help="download the models into this folder")
-    ap.add_argument("--url", default="https://suatkoray.github.io/litera/")
+    ap.add_argument("--url", default="https://suatkoray.github.io/Litera/")
     ap.add_argument("--data-only", action="store_true")
     args = ap.parse_args()
     if args.data_only:

@@ -166,8 +166,8 @@ def restore_word(word: str, keep_known: bool = False) -> str:
                 break
     if restored is None or restored == low:
         return word
-    if any(a in "çğıöşü" and a != b for a, b in zip(low, restored)):
-        return word  # letters the reader did write are never taken away
+    if any(a in "çğıöşüÇĞİÖŞÜ" and lower_tr(a) != b for a, b in zip(word, restored)):
+        return word  # Turkish letters the reader did write are never taken away (a capital I may be İ)
     # Keep the original capitalisation.
     if word.isupper():
         return upper_tr(restored)

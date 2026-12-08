@@ -498,49 +498,60 @@
       if (crops.length && opts.cls !== false && hasModel("cls")) {
         const flips = await classify(crops);
         // Lines of one photo share its orientation: when most of the text (by
-        // length) is upside down, so is the rest (short lines are often missed).
+        // length) is upside down, so is the rest; otherwise none is (the
+        // classifier sometimes turns a line of an alphabet it does not know).
         for (const vertical of [false, true]) {
           const idx = crops.map((_, i) => i).filter((i) => rotated[i].r90 === vertical);
           const total = idx.reduce((s, i) => s + crops[i].width, 0);
           const flipped = idx.filter((i) => flips[i]).reduce((s, i) => s + crops[i].width, 0);
-          if (total && flipped >= 0.6 * total) idx.forEach((i) => { flips[i] = true; });
-          else if (total && flipped <= 0.25 * total) idx.forEach((i) => { flips[i] = false; });
+          idx.forEach((i) => { flips[i] = total > 0 && flipped >= 0.6 * total; });
         }
         flips.forEach((f, i) => { if (f) { crops[i] = rotate180(crops[i]); rotated[i].r180 = true; } });
       }
       const upright = pageOrientation(rotated, crops, img.width, img.height - 2 * pad);
       timings.crop = Math.round(now() - t1);
       const t2 = now();
-      let model = opts.model && hasModel(`rec:${opts.model}`) ? opts.model : "multi";
-      let recs = crops.length ? await recognize(crops, model) : [];
-      let probed = null;
-      // Weak reading of an unknown script: try the single-alphabet models on
-      // the largest lines and switch if one reads clearly better in its own script.
+      const model = opts.model && hasModel(`rec:${opts.model}`) ? opts.model : "multi";
+      const recs = crops.length ? await recognize(crops, model) : [];
+      recs.forEach((r) => { if (r) r.model = model; });
+      // Lines the multilingual model could not really read (nothing, a few
+      // characters for a long line, or low confidence) may be in another
+      // alphabet: the single-alphabet models read them, and a reading in the
+      // model's own script that is clearly better replaces it, line by line
+      // (a Korean sign with an English line keeps both).
+      const used = new Set();
       if (!opts.model && opts.probe && opts.probe.length && crops.length) {
-        if (quality(recs, crops) < 0.8) {
-          const big = crops.map((c, i) => ({ i, a: c.width * c.height })).sort((a, b) => b.a - a.a).slice(0, 4).map((x) => x.i);
-          const probeCrops = big.map((i) => crops[i]);
-          let best = { model, score: quality(big.map((i) => recs[i]), probeCrops) };
-          for (const m of opts.probe) {
-            if (!(await opts.canUse(m))) continue;
-            const r = await recognize(probeCrops, m);
-            const text = r.map((x) => x.text).join(" ");
-            if (detectScript(text).script !== MODEL_SCRIPT[m]) continue;
-            const score = quality(r, probeCrops);
-            if (score > best.score + 0.08) best = { model: m, score };
-          }
-          probed = best.model !== model ? best.model : null;
-          if (probed) { model = probed; recs = await recognize(crops, model); }
+        let weak = crops.map((_, i) => i).filter((i) => {
+          const r = recs[i], n = r ? [...r.text.trim()].length : 0;
+          return !r || r.conf < 0.6 || n < 0.35 * expectedChars(crops[i]);
+        });
+        // Many weak lines suggest another alphabet; a few among many good ones, a blurred line.
+        const download = weak.length >= Math.max(1, 0.3 * crops.length);
+        weak = weak.sort((a, b) => crops[b].width * crops[b].height - crops[a].width * crops[a].height).slice(0, 8);
+        // Every model gets its chance at each line (a model can misread another
+        // alphabet as its own: Hindi as Arabic); the best reading of a line wins.
+        // A line read well (0.9) is settled and not tried further.
+        for (const m of opts.probe) {
+          if (!weak.length) break;
+          if (!(await opts.canUse(m, { download }))) continue;
+          const r = await recognize(weak.map((i) => crops[i]), m);
+          weak.forEach((i, k) => {
+            const cand = r[k];
+            if (!cand || !cand.text.trim() || detectScript(cand.text).script !== MODEL_SCRIPT[m]) return;
+            if (lineQuality(cand, crops[i]) > lineQuality(recs[i], crops[i]) + 0.1) recs[i] = { ...cand, model: m };
+          });
+          weak = weak.filter((i) => lineQuality(recs[i], crops[i]) < 0.9);
         }
+        recs.forEach((r) => { if (r && r.model !== model) used.add(r.model); });
       }
       timings.recognize = Math.round(now() - t2);
 
-      const rtl = MODEL_SCRIPT[model] === "Arabic";
-      const latin = model === "multi" && [null, "Latin"].includes(detectScript(recs.map((r) => r && r.text).join(" ")).script);
       const items = [];
+      const latin = [null, "Latin"].includes(detectScript(recs.filter((r) => r && r.model === "multi").map((r) => r.text).join(" ")).script);
       recs.forEach((r, i) => {
         if (!r || r.conf < TEXT_SCORE) return;
-        if (latin) {
+        const rtl = MODEL_SCRIPT[r.model] === "Arabic";
+        if (latin && r.model === "multi") {
           r.text = latinCleanup(r.text);
           r.words = r.words.map((w) => ({ ...w, text: latinCleanup(w.text).trim() })).filter((w) => w.text);
         }
@@ -559,26 +570,25 @@
       });
       const out = layoutLines(items);
       timings.total = Math.round(now() - t0);
-      return { ...out, model, probed, timings, boxes: det.boxes.length, det, rotation: upright.angle,
+      return { ...out, model: [model, ...used].join("+"), probed: [...used], timings,
+        lines: recs.map((r) => r && { text: r.text, conf: Math.round(r.conf * 1000) / 1000, model: r.model }), boxes: det.boxes.length, det, rotation: upright.angle,
         width: img.width, height: img.height - 2 * pad, pad };
     }
 
     return { read, detect, recognize };
   }
 
+  /** Characters a line of this shape holds, roughly (a letter and its gap are about as wide as the line is high). */
+  const expectedChars = (crop) => crop.width / crop.height;
+
   /**
-   * How well lines were read: confidence, lowered for lines that came out much
-   * shorter than their shape suggests (a model that does not know the
-   * alphabet often writes nothing, or one confident dot, for a whole line).
+   * How well a line was read: confidence, lowered when it came out much
+   * shorter than its shape suggests (a model that does not know the alphabet
+   * often writes nothing, or one confident dot, for a whole line).
    */
-  function quality(recs, crops) {
-    let sum = 0;
-    recs.forEach((r, i) => {
-      const expected = 0.6 * (crops[i].width / crops[i].height);
-      const n = r ? [...r.text.trim()].length : 0;
-      sum += n ? r.conf * Math.min(1, n / Math.max(1, expected)) : 0;
-    });
-    return recs.length ? sum / recs.length : 0;
+  function lineQuality(r, crop) {
+    const n = r ? [...r.text.trim()].length : 0;
+    return n ? r.conf * Math.min(1, n / Math.max(1, expectedChars(crop))) : 0;
   }
 
   /**
@@ -719,6 +729,7 @@
     [0xFF21, 0xFF5A, "Latin"], [0xFF66, 0xFF9F, "Katakana"], [0x20000, 0x2FA1F, "Han"],
   ];
   const LETTER = /\p{L}/u;
+  const SYLLABIC = new Set(["Han", "Hangul", "Hiragana", "Katakana"]);
 
   function charScript(ch) {
     const cp = ch.codePointAt(0);
@@ -732,11 +743,13 @@
 
   /** {script, share, others}: the main writing system of a text (Japanese = kana with Han). */
   function detectScript(text) {
+    // A Chinese character or a Hangul block stands for a syllable: it counts as
+    // three letters, so a Korean sign with an English line is named Korean.
     const counts = {};
     for (const ch of text) {
       if (!LETTER.test(ch)) continue;
       const s = charScript(ch);
-      if (s) counts[s] = (counts[s] || 0) + 1;
+      if (s) counts[s] = (counts[s] || 0) + (SYLLABIC.has(s) ? 3 : 1);
     }
     const kana = (counts.Hiragana || 0) + (counts.Katakana || 0);
     delete counts.Hiragana; delete counts.Katakana;
@@ -811,19 +824,38 @@
   }
 
   /**
-   * Writing system and language of a reading; Turkish text gets its letters
-   * restored (restorer from turkish.js). lang: the language chosen in the
-   * interface, if any.
+   * Writing system and language of a reading, with Latin text polished as
+   * the desktop app does: words told apart by the Turkish and English word
+   * lists, lost word gaps put back, and Turkish letters restored.
+   * lang: the language chosen in the interface, if any. restorer
+   * (turkish.js) and words (words.js) are optional (loaded in the background).
    */
-  function describe(res, { data, restorer = null, lang = null } = {}) {
-    let { text, words } = res;
+  function describe(res, { data, restorer = null, words = null, lang = null } = {}) {
+    let { text, words: boxes } = res;
     const sc = detectScript(text);
-    const language = lang || identifyLanguage(text, sc.script, data);
-    if (restorer && language === "tur" && (!sc.script || sc.script === "Latin")) {
-      text = restorer.restore(text);
-      words = words.map((w) => ({ ...w, text: restorer.restore(w.text) }));
+    if (sc.script && sc.script !== "Latin") {
+      return { text, words: boxes, script: sc.script, others: sc.others, language: lang || identifyLanguage(text, sc.script, data) };
     }
-    return { text, words, script: sc.script, others: sc.others, language };
+    const evidence = words ? words.evidence(text) : null;
+    const ranked = Object.entries(latinScores(text, data)).sort((a, b) => b[1] - a[1]);
+    const [top, score] = ranked[0] || [null, 0];
+    // Turkish: chosen, or its words, or two letters only Turkish writes
+    // (ü and ö alone are no evidence: German and Swedish have them too).
+    const turkish = lang ? lang === "tur" : evidence === "tur" || ((top === "tur" || top === "aze") && score >= 0.8);
+    // Function words and letters name the language; the word lists decide when they cannot.
+    const language = lang || (turkish ? "tur" : score >= 1.5 ? top : evidence);
+    const split = ["tur", "eng"].includes(language) ? language : null;
+    const polish = (t) => {
+      if (turkish && words) t = words.fixLetters(t);
+      if (split && words) t = words.splitText(t, split);
+      if (turkish && restorer) t = restorer.restore(t);
+      return t;
+    };
+    if (turkish || split) {
+      text = polish(text);
+      boxes = boxes.map((w) => ({ ...w, text: polish(w.text) }));
+    }
+    return { text, words: boxes, script: sc.script, others: sc.others, language };
   }
 
   return {

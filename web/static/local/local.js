@@ -166,17 +166,22 @@
   })();
   core.catch((e) => { console.error(e); statusText(msg("failed"), "bad"); });
 
-  // Turkish word list for restoring ı ş ğ ü ö ç (loaded in the background).
-  let restorer = null;
-  let turkishLoading = null;
+  // Turkish and English word lists (restoring ı ş ğ ü ö ç, lost word gaps,
+  // naming the language), loaded in the background after the models.
+  let restorer = null, words = null, wordsLoading = null;
   function loadTurkish() {
-    if (!turkishLoading && "DecompressionStream" in self) {
-      turkishLoading = fetch(asset("static/local/tr_words.dat"))
+    if (!wordsLoading && "DecompressionStream" in self) {
+      const list = (f) => fetch(asset(`static/local/${f}`))
         .then((r) => new Response(r.body.pipeThrough(new DecompressionStream("gzip"))).text())
-        .then((text) => { restorer = LiteraTurkish.createRestorer(text.split(/\s+/).filter(Boolean)); })
-        .catch(() => { turkishLoading = null; });
+        .then((text) => text.split(/\s+/).filter(Boolean));
+      wordsLoading = Promise.all([list("tr_words.dat"), list("en_words.dat")])
+        .then(([tur, eng]) => {
+          restorer = LiteraTurkish.createRestorer(tur);
+          words = LiteraWords.createWordTools({ eng }, restorer);
+        })
+        .catch(() => { wordsLoading = null; });
     }
-    return turkishLoading || Promise.resolve();
+    return wordsLoading || Promise.resolve();
   }
 
   /** Can a script model be used now: loaded, cached, or downloadable? */
@@ -273,13 +278,15 @@
     const model = explicit ? explicit.model : hint && LiteraEngine.SCRIPT_MODEL[hint] ? LiteraEngine.SCRIPT_MODEL[hint] : null;
     if (model && model !== "multi") await canUse(model);
     const { image, canvas } = await decode(blob);
+    const saveData = !!(navigator.connection && navigator.connection.saveData);
     const res = await engine.read(image, {
       maxSide: live ? 1024 : 1600, model,
-      probe: ["cyrillic", "arabic", "korean"],
-      canUse: (m) => canUse(m, { download: !live }),
+      // Most common first; models not on the phone yet are fetched only for full reads.
+      probe: ["cyrillic", "arabic", "korean", "th", "el", "devanagari", "ta", "te"],
+      canUse: (m, o = {}) => canUse(m, { download: !live && !saveData && o.download !== false }),
     });
     if (!restorer && !live) await loadTurkish();
-    const d = LiteraEngine.describe(res, { data, restorer, lang: explicit ? explicit.code : null });
+    const d = LiteraEngine.describe(res, { data, restorer, words, lang: explicit ? explicit.code : null });
     const name = (code) => {
       const n = data.names[code];
       return n ? { tr: n[1], en: n[0] } : code ? { tr: code, en: code } : {};
@@ -304,7 +311,7 @@
       ...info, engine: "neural", model: `neural/${res.model}`, variant: "color", candidates: [],
       timings_ms: res.timings, preprocess: { rotation: res.rotation }, view_image: viewUrl, steps, page: 1,
     };
-    const { words, image_size, ...top } = info;
+    const { words: _boxes, image_size: _size, ...top } = info;  // page-level fields only
     return { ...top, page_count: 1, timings_ms: { total: res.timings.total }, pages: [page] };
   }
 

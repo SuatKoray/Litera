@@ -9,6 +9,7 @@ const path = require("path");
 const Engine = require("../../web/static/local/engine.js");
 const DATA = require("./data.js");
 const Turkish = require("../../web/static/local/turkish.js");
+const Words = require("../../web/static/local/words.js");
 const zlib = require("zlib");
 const fs = require("fs");
 
@@ -56,7 +57,7 @@ async function main() {
   const json = args.includes("--json"); if (json) args.splice(args.indexOf("--json"), 1);
   const model = flag("--model", null);
   const maxSide = Number(flag("--max-side", 1600));
-  const probe = flag("--probe", "cyrillic,arabic,korean").split(",").filter(Boolean);
+  const probe = flag("--probe", "cyrillic,arabic,korean,th,el,devanagari,ta,te").split(",").filter(Boolean);
   const [models, ...images] = args;
   const b = bridge(models);
   const dicts = {};
@@ -75,15 +76,16 @@ async function main() {
     hasModel: (m) => m === "det" || !!has[m],
   });
   const data = DATA.load();
-  const restorer = Turkish.createRestorer(zlib.gunzipSync(fs.readFileSync(path.join(__dirname, "..", "..", "litera", "data", "tr_words.txt.gz")))
-    .toString().split(/\s+/).filter(Boolean));
+  const list = (f) => zlib.gunzipSync(fs.readFileSync(path.join(__dirname, "..", "..", "litera", "data", f))).toString().split(/\s+/).filter(Boolean);
+  const restorer = Turkish.createRestorer(list("tr_words.txt.gz"));
+  const words = Words.createWordTools({ eng: list("en_words.txt.gz") }, restorer);
   for (const file of images) {
     const im = await b.call({ op: "image", path: file });
     const [h, w] = im.header.dims;
     const img = { width: w, height: h, data: new Uint8ClampedArray(im.payload.buffer, im.payload.byteOffset, im.payload.byteLength) };
     const r = await engine.read(img, { maxSide, model, probe, canUse: async (m) => !!has[`rec:${m}`] });
-    const d = Engine.describe(r, { data, restorer });
-    if (json) console.log(JSON.stringify({ file, text: d.text, conf: r.conf, model: r.model, script: d.script, language: d.language, timings: r.timings, words: d.words.length, rotation: r.rotation }));
+    const d = Engine.describe(r, { data, restorer, words });
+    if (json) console.log(JSON.stringify({ file, text: d.text, conf: r.conf, model: r.model, script: d.script, language: d.language, timings: r.timings, words: d.words.length, rotation: r.rotation, lines: r.lines }));
     else console.log(`== ${file} [${r.model} ${d.script} ${d.language} conf ${r.conf} rot ${r.rotation} ${r.timings.total} ms]\n${d.text}\n`);
   }
   b.close();

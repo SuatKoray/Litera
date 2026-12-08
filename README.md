@@ -8,7 +8,8 @@
   Photo and live camera to text in 120+ languages. Litera cleans up the image with OpenCV, finds
   which way is up and which writing system it is, then reads it with two engines: Tesseract 5 for
   printed text and a PP-OCRv6 neural network for handwriting, camera frames and signs. Runs offline
-  on Windows, and phones can use it over Wi-Fi.
+  on Windows, and on phones as an app that reads on the phone itself:
+  <a href="https://suatkoray.github.io/Litera/"><b>suatkoray.github.io/Litera</b></a>
 </p>
 
 <p align="center">
@@ -91,6 +92,10 @@ These cases run in the test suite (`tests/test_languages.py`). Real-photo result
   handwriting, coloured ink, webcam frames and signs. Both read in parallel and the more confident
   reading is kept. Turkish letters the neural reading misses (ı, ş, ğ) are restored with a
   222,000-word Turkish lexicon.
+- **On the phone, by itself.** The phone app runs the same neural models in the browser (ONNX
+  Runtime Web): no Wi-Fi or computer needed, photos never leave the phone, and after the first visit it
+  works offline. Live camera scan, upside-down and sideways pages, other alphabets and the Turkish
+  letter restorer included.
 - **Live camera scan.** Point the camera at text and it is read continuously, Google Lens style.
   The sharpest recent frame is the one read, so text is read even while the hand moves, and a weaker
   reading of the same view never replaces a better one. A view that has been read well is not read
@@ -131,13 +136,21 @@ model. After that Litera runs entirely from its own folder.
 `Litera.exe` is built from [`launcher/`](launcher) and attached to each [release](../../releases).
 To build it yourself: `tools/build_launcher.sh` (Go 1.22+, works from any OS).
 
-### Use it from a phone
+### Use it on a phone
 
-Click the phone button in the toolbar, switch on *Open to devices on the network* and scan the QR code
-with the phone (same Wi-Fi; allow Windows' firewall prompt once). On Android choose *Add to Home
-screen*, on iPhone *Share → Add to Home Screen*. *Take photo* opens the phone camera and the photo is
-read at once. Browsers allow a live camera stream only on secure (HTTPS) pages, so the continuous
-live scan runs on the computer.
+Open **[suatkoray.github.io/Litera](https://suatkoray.github.io/Litera/)** on the phone, or scan the QR
+code behind the phone button in the desktop app. On Android choose *Install app* or *Add to Home
+screen*, on iPhone *Share → Add to Home Screen*.
+
+The phone app is Litera's interface with the neural engine running on the phone: the PP-OCR pipeline
+of the desktop app ported to JavaScript ([`web/static/local/engine.js`](web/static/local/engine.js))
+with the same ONNX models, run by ONNX Runtime Web. The first visit downloads about 32 MB of models,
+which stay on the phone; models for other alphabets (8–13 MB each) are fetched the first time they
+are needed. It works on any network, offline after that, and nothing is uploaded.
+
+The desktop app can also open itself to the local network (phone button → *Read with this computer's
+power*), so a phone on the same Wi-Fi uses the computer's full pipeline with Tesseract. School and
+café networks often keep devices from seeing each other; the phone app has no such limit.
 
 ### macOS / Linux
 
@@ -217,9 +230,11 @@ litera/
 ├── bench/              camera simulator, labelled sets and the benchmark
 └── server.py           Starlette app and REST API
 web/                    interface (HTML, CSS, JS), no build step
+web/static/local/       phone app: engine.js (PP-OCR in JavaScript), turkish.js, local.js (answers /api on the phone)
+tools/build_site.py     builds the phone app for GitHub Pages (models checked by SHA-256)
 launcher/               Litera.exe (Go): setup, window, clean shutdown
 scripts/setup.ps1       first-run setup, everything inside the folder
-tests/                  pytest suite
+tests/                  pytest suite; tests/phone runs the phone engine in Node and in headless Chromium
 ```
 
 ## API
@@ -248,12 +263,16 @@ pip install -r requirements-dev.txt
 python -m pytest
 python -m litera.bench.benchmark                       # synthetic scenarios
 python -m litera.bench.benchmark --dir testler         # photos reported in the app, each with a .txt of the true text
+
+# phone engine (needs node): models once, then the engine in Node and the built app in a browser
+python tools/build_site.py --download build/models
+LITERA_PHONE_MODELS=build/models python -m pytest tests/phone
+python tests/phone/bench.py build/models <labelled sets folder>
 ```
 
 ## Roadmap
 
 - Translation of the recognised text
-- Live camera scan on phones through a local HTTPS certificate
 
 ## Türkçe
 
@@ -268,7 +287,10 @@ arayüzde görülebilir.
 - **Sesli oku:** Metni ya da seçili kısmı, cihazdaki en doğal sesle okur (Edge'de Emel / Ahmet).
 - **Yanlış mı okudu?:** Doğrusunu yazınca görsel ve metin `testler` klasörüne kaydedilir; bu
   kayıtlarla Litera ölçülüp iyileştirilir.
-- **Telefondan kullan:** Araç çubuğundaki telefon düğmesi → ağa aç → QR kodu okut.
+- **Telefonda kendi başına:** [suatkoray.github.io/Litera](https://suatkoray.github.io/Litera/)
+  adresini aç ya da bilgisayardaki telefon düğmesinin QR kodunu okut. Yapay zekâ modelleri telefonda
+  çalışır: Wi-Fi ya da bilgisayar gerekmez, fotoğraflar telefondan çıkmaz, ilk açılıştan sonra
+  internetsiz de okur. Canlı tarama telefonda da çalışır; "Ana ekrana ekle" ile uygulama olur.
 - **Alfabeyi ve dili söyler:** Okunan metnin yazı sistemi (Latin, Kiril, Arap, Çin, Korece...) ve dili
   metnin üstünde görünür.
 - **Aranabilir PDF:** "PDF kaydet", fotoğrafı düzeltilmiş, temiz bir sayfaya çevirir; içindeki metin
