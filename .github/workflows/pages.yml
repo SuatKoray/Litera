@@ -46,6 +46,13 @@ jobs:
         env:
           LITERA_PHONE_MODELS: build/models
         run: python -m pytest -q tests/phone
+      - name: Open the app in a browser (phone screen) and read samples
+        continue-on-error: true
+        run: |
+          pip install playwright
+          python -m playwright install --with-deps chromium > /dev/null
+          python tests/phone/browser_check.py _site "samples/Gölgeli ve eğik sayfa.jpg" "samples/Japonca.png" \
+            "samples/Rusça, yan çekilmiş.png" --mobile --camera "samples/Mavi kalem, defter.jpg"
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site
