@@ -235,7 +235,7 @@ def run_tesseract(image: np.ndarray, *, lang: str = DEFAULT_LANG, psm: int = 3, 
             continue
         # Low-confidence single punctuation marks are almost always specks, and a
         # lone "|" is usually the edge of a sign, a table rule or the page.
-        if len(token) == 1 and not token.isalnum() and (conf < 30 or (token in "|¦‖[]" and conf < 80)):
+        if (len(token) == 1 and not token.isalnum() and (conf < 30 or token in "|¦‖[]")) or set(token) <= set("|¦‖"):
             continue
         line_id = f'{data["block_num"][i]}.{data["par_num"][i]}.{data["line_num"][i]}'
         word = Word(token, round(conf, 1), int(data["left"][i]), int(data["top"][i]),
