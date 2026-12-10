@@ -372,6 +372,11 @@ class Reader:
             return
         # Many such lines suggest another alphabet; a few among many good ones, a blurred line.
         download = len(cand) >= max(1, 0.3 * len(crops))
+        # On a page read well in Latin letters, a weak line (a logo, a stamp) needs a
+        # clearly good reading to be taken as another alphabet.
+        strong = [scripts.detect(recs[i]["text"])[0] for i in range(len(recs)) if i not in cand]
+        latin_page = len(strong) >= 2 and sum(s in (None, "Latin") for s in strong) >= 0.6 * len(strong)
+        bar = 0.85 if latin_page else 0.0
         cand = sorted(cand, key=lambda i: -crops[i].shape[0] * crops[i].shape[1])[:12]
         hinted = list(dict.fromkeys(SCRIPT_MODEL[s] for s in (script_of(recs[i]) for i in cand) if s in SCRIPT_MODEL))
         order = [m for m in hinted if m in probe] + [m for m in probe if m not in hinted]
@@ -383,7 +388,8 @@ class Reader:
                 for res, flip in ((r[k], False), (r[k + len(cand)], True)):
                     if not res["text"].strip():
                         continue
-                    if m != model and scripts.detect(res["text"])[0] != MODEL_SCRIPT.get(m):
+                    if m != model and (scripts.detect(res["text"])[0] != MODEL_SCRIPT.get(m)
+                                       or _line_quality(res, crops[i]) < bar):
                         continue
                     if _line_quality(res, crops[i]) > _line_quality(recs[i], crops[i]) + 0.1:
                         recs[i] = {**res, "model": m, "flip": flip}

@@ -529,6 +529,11 @@
         });
         // Many such lines suggest another alphabet; a few among many good ones, a blurred line.
         const download = cand.length >= Math.max(1, 0.3 * crops.length);
+        // On a page read well in Latin letters, a weak line (a logo, a stamp) needs a
+        // clearly good reading to be taken as another alphabet.
+        const strong = recs.filter((_, i) => !cand.includes(i)).map((r) => scriptOf(r));
+        const latinPage = strong.length >= 2 && strong.filter((x) => x === null || x === "Latin").length >= 0.6 * strong.length;
+        const bar = latinPage ? 0.85 : 0;
         cand = cand.sort((a, b) => crops[b].width * crops[b].height - crops[a].width * crops[a].height).slice(0, 12);
         const hinted = [...new Set(cand.map((i) => SCRIPT_MODEL[scriptOf(recs[i])]).filter(Boolean))];
         const order = [...hinted.filter((m) => opts.probe.includes(m)), ...opts.probe.filter((m) => !hinted.includes(m))];
@@ -538,7 +543,7 @@
           cand.forEach((i, k) => {
             for (const [res, flip] of [[r[k], false], [r[k + cand.length], true]]) {
               if (!res || !res.text.trim()) continue;
-              if (m !== model && detectScript(res.text).script !== MODEL_SCRIPT[m]) continue;
+              if (m !== model && (detectScript(res.text).script !== MODEL_SCRIPT[m] || lineQuality(res, crops[i]) < bar)) continue;
               if (lineQuality(res, crops[i]) > lineQuality(recs[i], crops[i]) + 0.1) recs[i] = { ...res, model: m, flip };
             }
           });
