@@ -28,34 +28,25 @@ so you can see why the result is right (or why it is not).
 [`litera/bench/make_sets.py`](litera/bench/make_sets.py): handwriting in 8 ink colours on white,
 lined, squared, sticky-note and kraft paper, under dim light, hand shadows and blur; signs and screens;
 a cheap 640 px webcam; 16 languages in 12 writing systems; and real Turkish document pages from the
-[OCRTurk](https://github.com/metunlp/ocrturk) benchmark photographed on a desk. Language on automatic,
-measured on a Windows laptop.
+[OCRTurk](https://github.com/metunlp/ocrturk) benchmark photographed on a desk. Language on automatic.
 
-| Set | Images | Plain Tesseract | Litera | Alphabet named right | Time |
-|---|---:|---:|---:|---:|---:|
-| Turkish handwriting: 14 fonts, 8 inks, 9 papers, dim / shadow / blur | 48 | 42.0 % | **96.5 %** | 100 % | 3.3 s |
-| English handwriting: 19 fonts | 24 | 37.0 % | **85.6 %** | 96 % | 2.9 s |
-| Signs and screens on busy backgrounds | 32 | 58.5 % | **98.1 %** | 100 % | 2.3 s |
-| Cheap webcam: 640 px, noisy, heavily compressed | 40 | 52.7 % | **98.2 %** | 100 % | 2.3 s |
-| 16 languages in 12 writing systems | 27 | 30.0 % | **94.0 %** | 96 % | 2.7 s |
-| Real Turkish document pages (OCRTurk), photographed | 30 | 58.3 % | **83.4 %** | 100 % | 8 s |
+| Set | Images | Plain Tesseract | Litera, computer | Litera, phone |
+|---|---:|---:|---:|---:|
+| Turkish handwriting: 14 fonts, 8 inks, 9 papers, dim / shadow / blur | 48 | 42.0 % | **97.8 %** | 97.3 % |
+| English handwriting: 19 fonts | 24 | 37.0 % | 99.2 % | **99.4 %** |
+| Signs and screens on busy backgrounds | 32 | 58.5 % | **99.5 %** | 98.5 % |
+| Cheap webcam: 640 px, noisy, heavily compressed | 40 | 52.7 % | **98.9 %** | 98.4 % |
+| 16 languages in 12 writing systems | 27 | 30.0 % | **94.0 %** ¹ | 87.2 % ² |
+| Real Turkish document pages (OCRTurk), photographed | 30 | 58.3 % | **81.4 %** | 73.7 % ³ |
 
-Character accuracy (100 − CER). *Plain Tesseract* reads the photo as it is with Turkish + English.
-On document pages the order-free word score is 87.5 %: most of the remaining gap is reading order in
+Character accuracy (100 − CER). *Plain Tesseract* reads the photo as it is with Turkish + English. The
+writing system was named right on every image of the first four sets, the language on 98–100 %.
+On document pages the order-free word score is 88.8 %: most of the remaining gap is reading order in
 tables and multi-column layouts, not misread words.
-Reproduce with `python -m litera.bench.make_sets` and `python -m litera.bench.benchmark --sets data/bench`.
-
-**On the phone.** The phone app reads the same images with its own engine (the same neural models,
-no Tesseract), measured with `tests/phone/bench.py`:
-
-| Set | Litera on Windows | Phone app |
-|---|---:|---:|
-| Turkish handwriting | 96.5 % | **97.2 %** |
-| English handwriting | 85.6 % | **99.4 %** |
-| Signs and screens | 98.1 % | **98.5 %** |
-| Cheap webcam | 98.2 % | **98.3 %** |
-| 16 languages in 12 writing systems | **94.0 %** | 87.2 % (no models for Hebrew, Armenian, Georgian) |
-| Real Turkish document pages | **83.4 %** | 73.7 % (also reads figure labels the reference leaves out) |
+¹ Measured on Windows, whose Tesseract has the Armenian, Georgian and Greek data. ² The phone has no
+models for Hebrew, Armenian and Georgian. ³ The phone also reads figure labels the reference text leaves out.
+Reproduce with `python -m litera.bench.make_sets`, `python -m litera.bench.benchmark --sets data/bench`
+(computer) and `python tests/phone/bench.py <models> data/bench` (phone).
 
 ### What preprocessing alone does
 
@@ -183,7 +174,7 @@ upload ─► pages (image or PDF) ─► resize ─► page detection + perspec
        ─► shadow removal ─► CLAHE ─► orientation + script (Tesseract OSD, turn verified)
        ─► skew estimate ─► adaptive ∪ Otsu threshold, speck removal
        ─► Tesseract LSTM on 3 candidate images ─► writing system verified ─┐
-       ─► PP-OCRv6 on the colour image (in parallel), script model if needed ─┴► engine choice
+       ─► PP-OCRv6 on the colour image and the photo as taken (in parallel) ─┴► engine choice
        ─► word gaps and Turkish letters restored ─► writing system + language named
 ```
 
@@ -198,8 +189,9 @@ upload ─► pages (image or PDF) ─► resize ─► page detection + perspec
 | Skew | Projection-profile variance, coarse 1° then fine 0.1° search | Makes text lines horizontal |
 | Threshold | Gaussian adaptive ∪ Otsu, connected-component filter | Clean black text on white |
 | Recognition | Tesseract 5 LSTM on cleaned, binary and geometry-only images | Each candidate fails differently; the most confident wins |
-| Neural recognition | PP-OCRv6 DBNet text detection + multilingual recogniser (18,707 characters) | Handwriting, coloured ink, low-quality camera frames |
-| Engine choice | Tesseract kept at ≥ 90 % confidence; otherwise the clearly more confident engine | Dictionaries win on print, the network on handwriting |
+| Neural recognition | PP-OCRv6 DBNet text detection (minimum-area boxes, unclip), perspective-straightened lines, orientation classifier, multilingual SVTR recogniser (18,707 characters) with CTC; single-alphabet models and turned lines tried on lines it cannot read ([`ppocr.py`](litera/core/ppocr.py), the same as the phone's [`engine.js`](web/static/local/engine.js)) | Handwriting, coloured ink, signs, low-quality camera frames; one box per word |
+| Engine choice | A very confident neural reading that covers the text wins; Tesseract kept at ≥ 90 % confidence; otherwise the clearly more confident engine | Dictionaries win on dense print, the network on photos and handwriting |
+| Language | Distinctive letters and function words; Turkish and English word lists when they cannot tell; no name rather than a guess | A Turkish sign is not named Portuguese |
 
 In automatic mode:
 
@@ -309,10 +301,10 @@ arayüzde görülebilir.
   aranabilir ve kopyalanabilir.
 
 Kamera fotoğrafına benzeyen 201 etiketli görüntüde (el yazısı, tabela, ucuz webcam, 16 dil, gerçek
-Türkçe belgeler) Litera'nın karakter doğruluğu el yazısında %96,5, tabelalarda %98,1, düşük
-çözünürlüklü kamerada %98,2'dir; yalnız Tesseract bu görüntülerde %30–58 arasında kalır. Telefon
-uygulaması aynı görüntülerde Türkçe el yazısında %97,2, İngilizce el yazısında %99,4, tabelalarda
-%98,5 doğruluğa ulaşır.
+Türkçe belgeler) Litera'nın bilgisayardaki karakter doğruluğu Türkçe el yazısında %97,8, İngilizce el
+yazısında %99,2, tabelalarda %99,5, düşük çözünürlüklü kamerada %98,9'dur; yalnız Tesseract bu
+görüntülerde %30–58 arasında kalır. Telefon uygulaması aynı görüntülerde %97,3 / %99,4 / %98,5 /
+%98,4 doğruluğa ulaşır. Telefon ve bilgisayar aynı yapay zekâ okuma algoritmasını kullanır.
 
 **Kurulum:** `Litera.exe`'ye çift tıklayın. İlk açılışta gerekli her şey yalnızca `Litera` klasörünün
 içine indirilir. Kaldırmak için klasörü silmeniz yeterlidir.

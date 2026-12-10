@@ -29,7 +29,7 @@ jobs:
       - name: Run tests
         env:
           LITERA_NEURAL_MODELS: build/models
-        run: python -m pytest
+        run: python -m pytest -rs
       - name: Benchmark
         run: python -m litera.bench.benchmark
 
