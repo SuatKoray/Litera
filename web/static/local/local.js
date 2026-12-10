@@ -324,10 +324,7 @@
     if (route === "languages") return respond({ auto: "auto", popular: data.popular, items: data.languages, count: data.languages.length });
     if (route === "health") return respond({ status: "ok", local: true });
     if (route === "samples") return fetch(asset("samples/index.json"));
-    if (route === "network") {
-      const qr = await fetch(asset("static/local/qr.svg")).then((r) => r.text()).catch(() => null);
-      return respond({ local: true, lan: false, url: site.url, qr, managed: false });
-    }
+    if (route === "network") return respond({ local: true, lan: false, url: site.url, qr: asset("static/local/qr.png"), managed: false });
     if (route === "ocr" || route === "live") {
       const form = init && init.body instanceof FormData ? init.body : null;
       const file = form && (form.get("file") || form.get("image"));

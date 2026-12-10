@@ -1310,6 +1310,16 @@
 
   /* ------------------------------------------------------- phone access */
   const phone = { dialog: $("#phone"), toggle: $("#phone-lan"), qr: $("#phone-qr"), status: $("#phone-status") };
+  // QR codes come as pictures (PNG), drawn pixel for pixel.
+  function showQr(box, src, url) {
+    box.replaceChildren();
+    if (!src) return;
+    const img = new Image();
+    img.src = src;
+    img.alt = url ? `QR: ${url}` : "QR";
+    img.width = img.height = 260;
+    box.append(img);
+  }
   async function refreshPhone() {
     try {
       const info = await fetch("/api/network", { cache: "no-store" }).then((r) => r.json());
@@ -1318,14 +1328,14 @@
       const appUrl = info.local ? info.url : info.app_url;
       const appQr = info.local ? info.qr : info.app_qr;
       $("#phone-app").hidden = !appUrl;
-      $("#phone-app-img").innerHTML = appQr || "";
+      showQr($("#phone-app-img"), appQr, appUrl);
       $("#phone-app-url").textContent = appUrl || "";
       $("#phone-app-url").href = appUrl || "#";
       $("#phone-app p").textContent = info.local ? t("phoneAppHere") : t("phoneAppText");
       if (info.local) return;
       phone.toggle.checked = info.lan;
       phone.qr.hidden = !info.url;
-      $("#phone-qr-img").innerHTML = info.qr || "";
+      showQr($("#phone-qr-img"), info.qr, info.url);
       $("#phone-url").textContent = info.url || "";
       $("#phone-url").href = info.url || "#";
       phone.status.textContent = info.lan && !info.url ? t("phoneOffline") : "";

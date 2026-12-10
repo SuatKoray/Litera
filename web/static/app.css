@@ -417,7 +417,7 @@ select {
 .phone-qr[hidden] { display: none; }
 /* Black on white with its quiet zone, whatever the theme: phone cameras need the contrast. */
 .phone-qr .qr { background: #fff; padding: 6px; border-radius: 6px; line-height: 0; }
-.phone-qr svg { display: block; width: min(250px, 64vw); height: auto; image-rendering: pixelated; }
+.phone-qr .qr img { display: block; width: min(260px, 64vw); height: auto; image-rendering: pixelated; }
 .phone-qr a { font-weight: 600; color: var(--ink); word-break: break-all; }
 .phone-lan { margin-top: 14px; }
 .phone-lan > summary { cursor: pointer; font-weight: 600; font-size: 14px; padding: 6px 0; }

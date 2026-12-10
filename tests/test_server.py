@@ -124,6 +124,7 @@ def test_network_info(base_url):
     status, data = _get(base_url + "/api/network")
     assert status == 200 and data["lan"] is False and data["url"] is None
     assert data["app_url"].startswith("https://")  # the phone app works without the local network
+    assert data["app_qr"] is None or data["app_qr"].startswith("data:image/png")  # a picture, not styled SVG
 
 
 @pytest.mark.skipif(not tesseract_info()["available"], reason="Tesseract is not installed")

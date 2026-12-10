@@ -175,9 +175,8 @@ def build(out: pathlib.Path, ort_dist: pathlib.Path, models: pathlib.Path, url: 
     # QR code of the site's address, for the "use on a phone" dialog.
     import segno
 
-    qr = segno.make(url, error="m")
-    (out / "static" / "local" / "qr.svg").write_text(
-        qr.svg_inline(scale=8, border=4, dark="#000000", light="#ffffff"), encoding="utf-8")
+    segno.make(url, error="m").save(str(out / "static" / "local" / "qr.png"), scale=10, border=4,
+                                    dark="#000000", light="#ffffff")
     (out / "static" / "local" / "site.json").write_text(json.dumps({"url": url, "built": time.strftime("%Y-%m-%d %H:%M")}),
                                                          encoding="utf-8")
     (out / ".nojekyll").write_text("")
