@@ -151,10 +151,12 @@ def evidence(text: str) -> str | None:
     to that language (by letters in known words), otherwise None.
     """
     tokens = [t for t in _TOKEN.findall(text) if 3 <= len(t) < MIN_LEN]
-    if len(tokens) < 2:
-        return None
+    if not tokens or (len(tokens) == 1 and len(tokens[0]) < 4):
+        return None  # a single word of 4+ letters can tell ("ÇIKIŞ", "EXIT"), when only one list has it
     tr, en = lexicon("tur"), lexicon("eng")
-    tr_hits = sum(len(t) for t in tokens if turkish.lower_tr(t) in tr)
+    folded = turkish._lexicon()[1]  # Turkish words written without their Turkish letters count too
+    tr_hits = sum(len(t) for t in tokens
+                  if turkish.lower_tr(t) in tr or turkish.fold(turkish.lower_tr(t)) in folded)
     en_hits = sum(len(t) for t in tokens if t.lower() in en)
     total = sum(len(t) for t in tokens)
     if tr_hits >= 0.5 * total and tr_hits > 1.2 * en_hits:

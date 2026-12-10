@@ -141,7 +141,11 @@ def restore_word(word: str, keep_known: bool = False) -> str:
         # spelling exists. One switch is not enough evidence: loanwords and names
         # have it (aktif, kalite, Ali); frequent short cases are in PREFER.
         variant = unique.get(key) or _BEST.get(key)
-        better = variant and variant != low and _disharmony(low) >= 2 and _disharmony(variant) == 0
+        better = variant and variant != low and _disharmony(variant) == 0 and (
+            _disharmony(low) >= 2
+            # One switch, but the harmonious spelling has two or more Turkish letters
+            # the reading lacks ("yapilmistir" -> "yapılmıştır"; not "Ali" -> "Alı").
+            or (_disharmony(low) == 1 and _turkish_count(variant) - _turkish_count(low) >= 2))
         if not better and _disharmony(low) == 1:
             # A harmonious stem of 4+ letters with a suffix that breaks harmony
             # ("unutma" + "yin"): the harmonised form, if it is a known word.
@@ -181,3 +185,38 @@ def restore(text: str, keep_known: bool = False) -> str:
     if not available():
         return text
     return _WORD.sub(lambda m: restore_word(m.group(0), keep_known), text)
+
+
+# Letters of other Latin alphabets the neural recogniser writes in Turkish words
+# ("Deșifreleme", "FELSEFÍ"), with the Turkish letters they can stand for (the
+# first is the default). Same table as the phone app (web/static/local/words.js).
+_FOREIGN = {
+    "ș": "ş", "Ș": "Ş", "ţ": "t", "ț": "t", "Ț": "T", "ə": "ae", "Ə": "AE", "í": "iı", "Í": "İI", "ì": "iı",
+    "Ì": "İI", "ú": "üu", "Ú": "ÜU", "ù": "üu", "Ù": "ÜU", "û": "üu", "ó": "öo", "Ó": "ÖO", "ò": "öo", "õ": "öo",
+    "á": "a", "à": "a", "ä": "a", "ã": "a", "é": "e", "è": "e", "ë": "e", "ê": "e", "ñ": "n", "ś": "ş", "Ś": "Ş",
+    "ź": "z", "ł": "l", "ū": "üu", "ō": "öo", "ā": "a",
+}
+_FOREIGN_RE = re.compile("[" + "".join(_FOREIGN) + "]")
+_TOKEN = re.compile(r"\$?[^\W\d_]+")
+
+
+def knows(word: str) -> bool:
+    """Is this a Turkish word, possibly written without its Turkish letters?"""
+    words, unique = _lexicon()
+    low = lower_tr(word)
+    return low in words or fold(low) in unique or fold(low) in _BEST
+
+
+def fix_letters(text: str) -> str:
+    """Letters of other alphabets in Turkish words, put back as the Turkish letter that makes a word."""
+    def fix(m: re.Match) -> str:
+        w = m.group(0)
+        if w.startswith("$") and len(w) > 1 and w[1].islower():
+            w = "Ş" + w[1:]  # "$iir": a handwritten Ş
+        if not _FOREIGN_RE.search(w):
+            return w
+        options = [""]
+        for ch in w:
+            options = [o + a for o in options for a in _FOREIGN.get(ch, ch)][:16]
+        return next((o for o in options if knows(o)), options[0])
+    return _TOKEN.sub(fix, text)

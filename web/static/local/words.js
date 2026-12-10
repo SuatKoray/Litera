@@ -107,7 +107,8 @@
     /** "tur" or "eng" when the words of the text clearly belong to that language. */
     function evidence(text) {
       const tokens = (text.match(TOKEN) || []).filter((t) => { const n = [...t].length; return n >= 3 && n < MIN_LEN; });
-      if (tokens.length < 2) return null;
+      // A single word of 4+ letters can tell ("ÇIKIŞ", "EXIT"), when only one list has it.
+      if (!tokens.length || (tokens.length === 1 && [...tokens[0]].length < 4)) return null;
       let tr = 0, en = 0, total = 0;
       for (const t of tokens) {
         const n = [...t].length;

@@ -16,14 +16,41 @@ from collections import Counter
 
 # Frequent function words. Short, common, and rarely shared between languages.
 STOPWORDS: dict[str, set[str]] = {
-    "tur": set("ve bir bu da de için ile ne çok daha gibi olan mi mı ama değil kadar sonra ben sen biz onlar şu".split()),
-    "eng": set("the and of to in is that it for was with as on are be this by not or from at have you".split()),
-    "deu": set("der die das und ist nicht ein eine zu den mit sich des auf für im dem von auch es sie wir".split()),
-    "fra": set("le la les et est un une des du que qui pas en dans pour sur au avec ce il elle nous vous".split()),
-    "spa": set("el la los las y es un una que de en por con para del se no al lo como pero más".split()),
-    "por": set("o os a as e é um uma que de em não do da dos das para com se ao mais na no".split()),
-    "ita": set("il lo la gli le e è un una che di in non per con del della dei sono anche si".split()),
-    "nld": set("de het een en is van in dat niet op te zijn met voor ook als aan er maar".split()),
+    "tur": set((
+        "ve bir bu da de için ile ne çok daha gibi olan mi mı ama değil kadar sonra ben sen biz onlar şu "
+        "o her hem ki ya en az var yok ise mu mü olarak veya ancak çünkü nasıl neden bana sana ona onu "
+        "benim senin onun bizim siz hiç şey bunu bunlar"
+    ).split()),
+    "eng": set((
+        "the and of to in is that it for was with as on are be this by not or from at have you he she we "
+        "they his her their an but all can will would there what which your my our has had been were do "
+        "if so about into"
+    ).split()),
+    "deu": set((
+        "der die das und ist nicht ein eine zu den mit sich des auf für im dem von auch es sie wir sind "
+        "alle ich du er wie aber oder wenn nur noch bei nach aus so man was wird werden hat haben kann "
+        "einen einem einer zum zur als dass um über"
+    ).split()),
+    "fra": set((
+        "le la les et est un une des du que qui pas en dans pour sur au avec ce il elle nous vous je tu "
+        "ne se son sa ses mais ou plus tout été sont ont aux cette comme leur"
+    ).split()),
+    "spa": set((
+        "el la los las y es un una que de en por con para del se no al lo como pero más su sus le les "
+        "este esta son fue muy ya hay todo también entre cuando sin sobre yo"
+    ).split()),
+    "por": set((
+        "o os a as e é um uma que de em não do da dos das para com se ao mais na no ele ela eles você seu "
+        "sua mas ou como muito também foi são está isso este esta pelo pela tudo bem"
+    ).split()),
+    "ita": set((
+        "il lo la gli le e è un una che di in non per con del della dei sono anche si ma io lui lei noi "
+        "voi ci nel nella alla come più questo questa molto tutto"
+    ).split()),
+    "nld": set((
+        "de het een en is van in dat niet op te zijn met voor ook als aan er maar ik je hij zij wij we "
+        "dit die of om naar bij uit was wordt worden heeft hebben kan nog al wat"
+    ).split()),
     "pol": set("i w z na nie się to jest że do o jak ale co po tak od za przez".split()),
     "ces": set("a je v se na to že s z do o jsou by jak ale pro ve tak jako".split()),
     "slk": set("a je v sa na to že s z do o sú by ako ale pre vo tak".split()),
@@ -89,6 +116,17 @@ def latin_scores(text: str) -> Counter[str]:
         n = sum(text.count(ch) for ch in _BOTH_CASES[lang])
         if n:
             scores[lang] += min(n, 10) * 0.4
+    return scores
+
+
+def function_words(text: str) -> Counter[str]:
+    """Share of function words per language (x10): the word half of latin_scores."""
+    words = [w.lower() for w in _WORD.findall(text)]
+    scores: Counter[str] = Counter()
+    for lang, stop in STOPWORDS.items():
+        hits = sum(1 for w in words if w in stop)
+        if hits:
+            scores[lang] += hits / len(words) * 10
     return scores
 
 

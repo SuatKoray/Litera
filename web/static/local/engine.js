@@ -786,6 +786,18 @@
     Georgian: "kat", Armenian: "hye", Han: "chi_sim", Japanese: "jpn", Hangul: "kor", Tamil: "tam", Telugu: "tel",
   };
 
+  function functionWords(text, data) {
+    const words = (text.match(/\p{L}+/gu) || []).map((w) => w.toLocaleLowerCase());
+    const scores = {};
+    if (!words.length) return scores;
+    for (const [lang, stop] of Object.entries(data.stopwords)) {
+      let hits = 0;
+      for (const w of words) if (stop.has(w)) hits++;
+      if (hits) scores[lang] = (hits / words.length) * 10;
+    }
+    return scores;
+  }
+
   function latinScores(text, data) {
     const words = (text.match(/\p{L}+/gu) || []).map((w) => w.toLocaleLowerCase());
     const scores = {};
@@ -851,9 +863,12 @@
     const evidence = words ? words.evidence(text) : null;
     const ranked = Object.entries(latinScores(text, data)).sort((a, b) => b[1] - a[1]);
     const [top, score] = ranked[0] || [null, 0];
-    // Turkish: chosen, or its words, or two letters only Turkish writes
-    // (ü and ö alone are no evidence: German and Swedish have them too).
-    const turkish = lang ? lang === "tur" : evidence === "tur" || ((top === "tur" || top === "aze") && score >= 0.8);
+    // Turkish: chosen, or two letters only Turkish writes, or Turkish words
+    // unless another language has more function words (ü and ö alone say
+    // nothing: German and Swedish have them too). As identify_language in pipeline.py.
+    const fw = functionWords(text, data);
+    const turkish = lang ? lang === "tur"
+      : ((top === "tur" || top === "aze") && score >= 0.8) || (evidence === "tur" && (fw[top] || 0) <= (fw.tur || 0));
     // Function words and letters name the language; the word lists decide when they cannot.
     const language = lang || (turkish ? "tur" : score >= 1.5 ? top : evidence);
     const split = ["tur", "eng"].includes(language) ? language : null;

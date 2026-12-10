@@ -74,7 +74,10 @@
       let restored = PREFER.has(key) && PREFER.get(key) !== low ? PREFER.get(key) : null;
       if (restored === null && words.has(low)) {
         let variant = unique.get(key) || best.get(key);
-        let better = !!variant && variant !== low && disharmony(low) >= 2 && disharmony(variant) === 0;
+        // One switch is enough when the harmonious spelling has two or more Turkish
+        // letters the reading lacks ("yapilmistir" -> "yapılmıştır"; not "Ali" -> "Alı").
+        let better = !!variant && variant !== low && disharmony(variant) === 0 &&
+          (disharmony(low) >= 2 || (disharmony(low) === 1 && turkishCount(variant) - turkishCount(low) >= 2));
         if (!better && disharmony(low) === 1) {
           for (let cut = low.length - 1; cut > 3; cut--) {
             const stem = low.slice(0, cut);
