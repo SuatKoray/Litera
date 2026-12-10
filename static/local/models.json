@@ -1,0 +1,55 @@
+{
+ "det": {
+  "file": "models/det.090f04abcd.onnx",
+  "bytes": 9929594
+ },
+ "cls": {
+  "file": "models/cls.e47acedf66.onnx",
+  "bytes": 585532
+ },
+ "rec-multi": {
+  "file": "models/rec-multi.6f327246b5.onnx",
+  "bytes": 21234383,
+  "chars": "models/rec-multi.6f327246b5.json"
+ },
+ "rec-cyrillic": {
+  "file": "models/rec-cyrillic.90f761b4bf.onnx",
+  "bytes": 8074092,
+  "chars": "models/rec-cyrillic.90f761b4bf.json"
+ },
+ "rec-arabic": {
+  "file": "models/rec-arabic.c1192e632d.onnx",
+  "bytes": 8023828,
+  "chars": "models/rec-arabic.c1192e632d.json"
+ },
+ "rec-korean": {
+  "file": "models/rec-korean.cd6e2ea50f.onnx",
+  "bytes": 13488748,
+  "chars": "models/rec-korean.cd6e2ea50f.json"
+ },
+ "rec-th": {
+  "file": "models/rec-th.de541dd831.onnx",
+  "bytes": 7915294,
+  "chars": "models/rec-th.de541dd831.json"
+ },
+ "rec-el": {
+  "file": "models/rec-el.b4368bccd5.onnx",
+  "bytes": 7832350,
+  "chars": "models/rec-el.b4368bccd5.json"
+ },
+ "rec-devanagari": {
+  "file": "models/rec-devanagari.d6f0a90658.onnx",
+  "bytes": 7940361,
+  "chars": "models/rec-devanagari.d6f0a90658.json"
+ },
+ "rec-ta": {
+  "file": "models/rec-ta.a42448808b.onnx",
+  "bytes": 7909926,
+  "chars": "models/rec-ta.a42448808b.json"
+ },
+ "rec-te": {
+  "file": "models/rec-te.a3690451b5.onnx",
+  "bytes": 7923102,
+  "chars": "models/rec-te.a3690451b5.json"
+ }
+}
