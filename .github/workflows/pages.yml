@@ -1,8 +1,9 @@
 name: phone app
 
 # Builds the phone app (Litera's interface with the on-device engine, see
-# tools/build_site.py), checks that it reads the sample images, and publishes
-# it on GitHub Pages: https://suatkoray.github.io/Litera/
+# tools/build_site.py), checks that it reads the sample images in a browser,
+# and publishes it on the gh-pages branch, which GitHub Pages serves at
+# https://suatkoray.github.io/Litera/
 
 on:
   push:
@@ -10,9 +11,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
-  pages: write
-  id-token: write
+  contents: write
 
 concurrency:
   group: pages
@@ -52,19 +51,13 @@ jobs:
           python -m playwright install --with-deps chromium > /dev/null
           python tests/phone/browser_check.py _site "samples/Gölgeli ve eğik sayfa.jpg" "samples/Japonca.png" \
             "samples/Rusça, yan çekilmiş.png" --mobile --camera "samples/Mavi kalem, defter.jpg"
-      - uses: actions/upload-pages-artifact@v3
-        with:
-          path: _site
-
-  deploy:
-    needs: build
-    runs-on: ubuntu-latest
-    # Until Pages is switched on for the repository (Settings > Pages > Source:
-    # GitHub Actions) there is nowhere to deploy to; the build above still runs.
-    continue-on-error: true
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      - id: deployment
-        uses: actions/deploy-pages@v4
+      - name: Publish on the gh-pages branch (served by GitHub Pages)
+        if: github.ref == 'refs/heads/main'
+        run: |
+          cd _site
+          git init -q -b gh-pages
+          git config user.name "Suat Koray Ölmez"
+          git config user.email "$(cd .. && git log -1 --format=%ae)"
+          git add -A
+          git commit -q -m "Phone app built from ${GITHUB_SHA::7}"
+          git push -q -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" gh-pages
