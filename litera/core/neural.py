@@ -254,12 +254,15 @@ def run_neural(image: np.ndarray, script: str | None = None, variant: str = "neu
         with _lock:
             reading = reader.read(bgr, model=explicit or "multi", explicit=bool(explicit), probe=probe,
                                   can_use=lambda m, download: has_model(m), max_side=1024 if fast else 1600)
-        if not fast and _weak(reading, bgr.shape):
-            # Hairline letters and some large lettering only show at a smaller detector
-            # scale: one more look at 1024 px, kept when it reads clearly more.
+        # Hairline letters and some large lettering only show at a smaller detector
+        # scale: a weak reading gets another look at 1280 and then 1024 px, and the
+        # one that reads clearly more is kept.
+        for side in (() if fast else RETRY_SIDES):
+            if not _weak(reading, bgr.shape):
+                break
             with _lock:
                 again = reader.read(bgr, model=explicit or "multi", explicit=bool(explicit), probe=probe,
-                                    can_use=lambda m, download: has_model(m), max_side=1024)
+                                    can_use=lambda m, download: has_model(m), max_side=side)
             if _quality(again) > 1.2 * _quality(reading):
                 reading = again
     except Exception as exc:  # noqa: BLE001
@@ -270,6 +273,9 @@ def run_neural(image: np.ndarray, script: str | None = None, variant: str = "neu
     log.info("neural %s: %d lines, conf %.1f, turn %d, %.0f ms", reading.model, len(reading.lines), out.mean_conf,
              reading.rotation, (time.perf_counter() - t0) * 1000)
     return out
+
+
+RETRY_SIDES = (1280, 1024)
 
 
 def _quality(reading: ppocr.Reading) -> float:

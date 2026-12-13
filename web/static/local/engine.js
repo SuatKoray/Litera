@@ -486,12 +486,17 @@
      * probe: script models to try when the reading is weak, cls}.
      */
     async function read(img, opts = {}) {
-      const first = await readOnce(img, opts);
-      if (opts.retry === false || (opts.maxSide || 1600) <= 1024 || !weak(first)) return first;
+      let best = await readOnce(img, opts);
+      if (opts.retry === false || (opts.maxSide || 1600) <= 1024) return best;
       // Hairline letters and some large lettering only show at a smaller detector
-      // scale: one more look at 1024 px, kept when it reads clearly more (as neural.py).
-      const again = await readOnce(img, { ...opts, maxSide: 1024 });
-      return quality(again) > 1.2 * quality(first) ? again : first;
+      // scale: a weak reading gets another look at 1280 and then 1024 px, and the one
+      // that reads clearly more is kept (as neural.py).
+      for (const side of [1280, 1024]) {
+        if (!weak(best)) break;
+        const again = await readOnce(img, { ...opts, maxSide: side });
+        if (quality(again) > 1.2 * quality(best)) best = again;
+      }
+      return best;
     }
 
     async function readOnce(img, opts = {}) {

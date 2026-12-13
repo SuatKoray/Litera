@@ -38,13 +38,13 @@ a cheap 640 px webcam; 16 languages in 12 writing systems; and real Turkish docu
 | Whiteboards, blackboards, walls, road signs, memes, slides (Turkish and English) | 87 | — | **98.4 %** | — |
 | Cheap webcam: 640 px, noisy, heavily compressed | 40 | 52.7 % | **99.5 %** | 98.4 % |
 | 16 languages in 12 writing systems | 27 | 30.0 % | **94.0 %** ¹ | 87.2 % ² |
-| Real Turkish document pages (OCRTurk), photographed | 30 | 58.3 % | **81.4 %** | 73.7 % ³ |
+| Real Turkish document pages (OCRTurk), photographed | 30 | 58.3 % | **81.9 %** | 73.7 % ³ |
 
 Character accuracy (100 − CER). *Plain Tesseract* reads the photo as it is with Turkish + English.
 On the boards set the language was named right on 98.9 % of the images, in 3.1 s on average (2-core
 test machine). The
 writing system was named right on every image of the first four sets, the language on 98–100 %.
-On document pages the order-free word score is 88.8 %: most of the remaining gap is reading order in
+On document pages the order-free word score is 89.6 %: most of the remaining gap is reading order in
 tables and multi-column layouts, not misread words.
 ¹ Measured on Windows, whose Tesseract has the Armenian, Georgian and Greek data. ² The phone has no
 models for Hebrew, Armenian and Georgian. ³ The phone also reads figure labels the reference text leaves out.
