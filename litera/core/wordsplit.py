@@ -101,7 +101,8 @@ def split_word(word: str, lang: str) -> str:
     low = _lower(word, lang)
     if len(word) < MIN_LEN or not words or len(low) != len(word) or _known(low, lang, words):
         return word
-    if lang == "tur" and (turkish.fold(low) in turkish._lexicon()[1] or is_inflected(low, words)):
+    if lang == "tur" and (turkish.fold(low) in turkish._lexicon()[1] or is_inflected(low, words)
+                          or word.lower() in lexicon("eng")):  # an English term in Turkish text
         return word
     n = len(low)
     # best[i] = (cost, pieces, cut positions) of the cheapest split of low[:i]

@@ -35,6 +35,7 @@ import numpy as np
 from . import scripts
 
 DET_THRESH, BOX_THRESH, UNCLIP, MIN_SIZE, MAX_CANDIDATES, LIMIT_MIN = 0.3, 0.5, 1.6, 3, 1000, 736
+BOX_THRESH_LONG = 0.4
 REC_H = 48
 REC_MIN_RATIO = 320 / 48
 REC_BATCH_PIXELS = 48 * 2400
@@ -148,7 +149,9 @@ def db_boxes(prob: np.ndarray, dest_w: int, dest_h: int) -> list[tuple[np.ndarra
         if min(rw, rh) < MIN_SIZE:
             continue
         score = _box_score(prob, _mini_box(rect))
-        if score < BOX_THRESH:
+        # A long line of handwriting is one region with gaps between its words,
+        # which lower its mean score: a long box needs less.
+        if score < (BOX_THRESH_LONG if max(rw, rh) >= 4 * min(rw, rh) else BOX_THRESH):
             continue
         d = rw * rh * UNCLIP / (2 * (rw + rh))  # DB unclip: grow by area * ratio / perimeter
         if min(rw, rh) + 2 * d < MIN_SIZE + 2:
@@ -171,6 +174,28 @@ def db_boxes(prob: np.ndarray, dest_w: int, dest_h: int) -> list[tuple[np.ndarra
             line += 1
         keyed.append((line, b[0][0][0], k, b))
     return [b for *_, b in sorted(keyed, key=lambda t: t[:3])]
+
+
+def _line_height(quad: np.ndarray) -> float:
+    q = quad.astype(np.float32)
+    return float(min(np.linalg.norm(q[0] - q[3]), np.linalg.norm(q[1] - q[2]),
+                     np.linalg.norm(q[0] - q[1]), np.linalg.norm(q[2] - q[3])))
+
+
+def _drop_specks(lines: list) -> list:
+    """
+    Lines of one or two characters that are small next to the page's text, or
+    unsure: the edge of a sign's border, a pole, a scratch read as "-J" or "TF".
+    A page of nothing else keeps them.
+    """
+    def chars(ln) -> int:
+        return sum(ch.isalnum() for ch in ln.text)
+    heights = [_line_height(ln.quad) for ln in lines if chars(ln) >= 3]
+    if not heights:
+        return lines
+    typical = float(np.median(heights))
+    return [ln for ln in lines
+            if chars(ln) >= 3 or (ln.conf >= 0.8 and _line_height(ln.quad) >= 0.6 * typical)]
 
 
 def _crop(img: np.ndarray, quad: np.ndarray) -> np.ndarray | None:
@@ -307,11 +332,18 @@ class Reader:
         h0, w0 = img.shape[:2]
         if h0 <= 30 or w0 / h0 > 8:  # a single-line strip: padded to a normal page shape
             pad = abs(max(int(w0 / 8), 30) * 2 - h0) // 2
-            img = cv2.copyMakeBorder(img, pad, pad, 0, 0, cv2.BORDER_CONSTANT, value=(0, 0, 0))
+            # In the colour of its edges: black would end up in the cut-out line.
+            edge = np.median(np.concatenate([img[0], img[-1]]), axis=0)
+            img = cv2.copyMakeBorder(img, pad, pad, 0, 0, cv2.BORDER_CONSTANT, value=[float(v) for v in edge])
         boxes = self.detect(img, max_side)
         timings["detect"] = round((time.perf_counter() - t0) * 1000)
         crops, quads, rot = [], [], []
         for quad, _ in boxes:
+            if pad:
+                # A box found in a padded strip stays inside the strip: the padding holds
+                # no text, and a taller cut-out would shrink thin pen strokes away.
+                quad = quad.copy()
+                quad[:, 1] = np.clip(quad[:, 1], pad, pad + h0 - 1)
             c = _crop(img, quad)
             if c is None:
                 continue
@@ -342,6 +374,7 @@ class Reader:
         timings["recognize"] = round((time.perf_counter() - t2) * 1000)
 
         upright, rotation = _page_orientation(rot, crops, w0, h0)
+        upright = _level(upright, [q.astype(np.float32) - [0, pad] for q in quads])
         lines = []
         for i, r in enumerate(recs):
             if r["conf"] < TEXT_SCORE or not r["text"].strip():
@@ -356,6 +389,7 @@ class Reader:
             else:
                 words = [(t, c, *_span_box(q, u0, u1, rot[i])) for t, c, u0, u1 in r["words"]]
             lines.append(Line(q, visual_to_logical(text) if rtl else text, r["conf"], r["model"], words))
+        lines = _drop_specks(lines)
         used = sorted({ln.model for ln in lines} - {model})
         timings["total"] = round((time.perf_counter() - t0) * 1000)
         return Reading(lines, "+".join([model, *used]), rotation, upright, timings)
@@ -420,6 +454,39 @@ def _page_orientation(rot, crops, W, H):
         270: lambda x, y: (H - y, x),    # text runs bottom to top
     }[angle]
     return f, angle
+
+
+def _level(f, quads: list[np.ndarray]):
+    """
+    The upright map, also turned by the lines' common slant (a page photographed
+    a little askew), so that the lines are level when the reading order is worked
+    out: the box around a slanted line would reach into the lines above and below.
+    """
+    angles, weights = [], []
+    for q in quads:
+        pts = np.array([f(float(x), float(y)) for x, y in q])
+        e1, e2 = pts[1] - pts[0], pts[3] - pts[0]
+        n1, n2 = float(np.hypot(*e1)), float(np.hypot(*e2))
+        run, length, height = (e1, n1, n2) if n1 >= n2 else (e2, n2, n1)
+        if length < 3 * max(height, 1.0):
+            continue
+        a = (math.degrees(math.atan2(run[1], run[0])) + 90) % 180 - 90
+        if abs(a) <= 30:
+            angles.append(a)
+            weights.append(length)
+    if not angles:
+        return f
+    order = np.argsort(angles)
+    cum = np.cumsum(np.asarray(weights)[order])
+    slant = angles[order[int(np.searchsorted(cum, cum[-1] / 2))]]  # median by length
+    if abs(slant) < 1:
+        return f
+    c, s = math.cos(math.radians(-slant)), math.sin(math.radians(-slant))
+
+    def g(x, y):
+        u, v = f(x, y)
+        return (u * c - v * s, u * s + v * c)
+    return g
 
 
 def _span_box(q: np.ndarray, u0: float, u1: float, rot: dict) -> tuple[float, float, float, float]:

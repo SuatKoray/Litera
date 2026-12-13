@@ -200,6 +200,8 @@ def restore_word(word: str, keep_known: bool = False) -> str:
             return word
         if chosen is not None:
             return _cased(word, chosen)
+        if low in _english():
+            return word  # an English word ("generative"), and no Turkish spelling of it in use
     if restored is None and low not in words and key in words:
         restored = key  # "BISIKLET": the capital I's were İ
     if restored is None and low in words:

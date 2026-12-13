@@ -19,7 +19,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
 from litera.bench.benchmark import UNSPACED, labelled_cases, summarize_labelled  # noqa: E402
-from litera.core.metrics import accuracy, bag_f1  # noqa: E402
+from litera.core.metrics import accuracy, bag_f1, bag_recall  # noqa: E402
 
 
 def main() -> None:
@@ -45,6 +45,7 @@ def main() -> None:
         rows.append({
             "case": name, "set": meta.get("set", ""), "condition": meta.get("condition", ""),
             "accuracy": round(accuracy(ref, hyp), 1), "word_f1": round(bag_f1(truth, out["text"], script in UNSPACED), 1),
+            "word_recall": round(bag_recall(truth, out["text"], script in UNSPACED), 1),
             "engine": "neural", "language": out["language"], "script": out["script"],
             "script_ok": None if not script else out["script"] == script,
             "language_ok": None if not meta.get("lang") else out["language"] == meta["lang"],
@@ -53,7 +54,7 @@ def main() -> None:
     table = summarize_labelled(rows)
     for key, v in table.items():
         if "/" not in key:
-            print(f"{key:12} n={v['n']:3}  acc {v['accuracy']}  F1 {v['word_f1']}  script {v['script_ok']}  "
+            print(f"{key:12} n={v['n']:3}  acc {v['accuracy']}  F1 {v['word_f1']}  recall {v['word_recall']}  script {v['script_ok']}  "
                   f"lang {v['language_ok']}  {v['ms']} ms")
     out = ROOT / "data" / "bench" / "phone-results.json"
     out.parent.mkdir(parents=True, exist_ok=True)

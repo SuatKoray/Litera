@@ -341,8 +341,25 @@ def _rows(items: list[tuple]) -> list[list[tuple]]:
         if rows:
             top = min(r[1] for r in rows[-1])
             bottom = max(r[3] for r in rows[-1])
-            # Same row if the centre falls inside the row's band.
+            # Same row if the centre falls inside the row's band ...
             if top + 0.15 * h <= cy <= bottom - 0.15 * h:
+                rows[-1].append(it)
+                continue
+            # ... or if it carries the row on to the left or right, next to its end
+            # word and level with it: a handwritten line climbing or falling, cut in
+            # two pieces. (The next line of a page is a line height lower.)
+            left = min(r[0] for r in rows[-1])
+            right = max(r[2] for r in rows[-1])
+            if it[0] >= right - 0.2 * h:
+                end = max(rows[-1], key=lambda r: r[2])
+                gap = it[0] - end[2]
+            elif it[2] <= left + 0.2 * h:
+                end = min(rows[-1], key=lambda r: r[0])
+                gap = end[0] - it[2]
+            else:
+                end = None
+            if end is not None and gap <= 1.5 * h and \
+                    abs(cy - (end[1] + end[3]) / 2) <= 0.35 * max(h, end[3] - end[1]):
                 rows[-1].append(it)
                 continue
         rows.append([it])

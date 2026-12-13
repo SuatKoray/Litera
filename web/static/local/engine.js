@@ -113,12 +113,23 @@
     return out;
   }
 
-  /** Pad top and bottom with black (RapidOCR's "vertical padding" for single-line strips). */
+  /**
+   * Pad top and bottom of a single-line strip with the colour of its edges (black,
+   * as RapidOCR pads, would end up in the cut-out line and spoil its reading).
+   */
   function padVertical(img, pad) {
     const out = makeImage(img.width, img.height + 2 * pad);
-    out.data.fill(0);
-    for (let i = 3; i < out.data.length; i += 4) out.data[i] = 255;
-    out.data.set(img.data, pad * img.width * 4);
+    const W = img.width, rowBytes = W * 4, last = (img.height - 1) * rowBytes;
+    const colour = [0, 1, 2].map((c) => {
+      const v = [];
+      for (let x = 0; x < W; x++) v.push(img.data[x * 4 + c], img.data[last + x * 4 + c]);
+      v.sort((a, b) => a - b);
+      return v[v.length >> 1];
+    });
+    for (let i = 0; i < out.data.length; i += 4) {
+      out.data[i] = colour[0]; out.data[i + 1] = colour[1]; out.data[i + 2] = colour[2]; out.data[i + 3] = 255;
+    }
+    out.data.set(img.data, pad * rowBytes);
     return out;
   }
 
@@ -488,7 +499,11 @@
       timings.detect = Math.round(now() - t0);
       const t1 = now();
       let crops = [], quads = [], rotated = [];
+      const h0 = img.height - 2 * pad;
       for (const b of det.boxes) {
+        // A box found in a padded strip stays inside the strip: the padding holds no
+        // text, and a taller cut-out would shrink thin pen strokes away.
+        if (pad) b.quad = b.quad.map(([x, y]) => [x, Math.min(Math.max(y, pad), pad + h0 - 1)]);
         let c = warpCrop(img, b.quad);
         if (!c) continue;
         let r90 = false;
@@ -561,6 +576,7 @@
         });
       }
       const upright = pageOrientation(rotated, crops, img.width, img.height - 2 * pad);
+      const level = levelLines(upright, quads.map((q) => q.map(([x, y]) => [x, y - pad])));
       timings.recognize = Math.round(now() - t2);
 
       const items = [];
@@ -578,14 +594,14 @@
         const xs = q.map((p) => p[0]), ys = q.map((p) => p[1]);
         const box = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
         // Reading order is worked out on the upright page; boxes stay in image coordinates.
-        const u = q.map(([x, y]) => upright(x, y)), ux = u.map((p) => p[0]), uy = u.map((p) => p[1]);
+        const u = q.map(([x, y]) => level(x, y)), ux = u.map((p) => p[0]), uy = u.map((p) => p[1]);
         const item = { x0: Math.min(...ux), y0: Math.min(...uy), x1: Math.max(...ux), y1: Math.max(...uy),
           text: rtl ? visualToLogical(raw) : raw, score: r.conf, quad: q, box };
         item.words = rtl || !r.words.length ? [{ text: item.text, conf: r.conf, box }]
           : r.words.map((w) => ({ text: w.text, conf: w.conf, box: spanBox(q, w.u0, w.u1, rotated[i]) }));
         items.push(item);
       });
-      const out = layoutLines(items);
+      const out = layoutLines(dropSpecks(items));
       timings.total = Math.round(now() - t0);
       return { ...out, model: [model, ...used].join("+"), probed: [...used], timings,
         lines: recs.map((r) => r && { text: r.text, conf: Math.round(r.conf * 1000) / 1000, model: r.model }), boxes: det.boxes.length, det, rotation: upright.angle,
@@ -628,6 +644,36 @@
     }[angle];
     f.angle = angle;
     return f;
+  }
+
+  /**
+   * The upright map, also turned by the lines' common slant (a page photographed a
+   * little askew), so the lines are level when the reading order is worked out: the
+   * box around a slanted line would reach into the lines above and below. As _level
+   * in ppocr.py.
+   */
+  function levelLines(f, quads) {
+    const angles = [];
+    for (const q of quads) {
+      const p = q.map(([x, y]) => f(x, y));
+      const e1 = [p[1][0] - p[0][0], p[1][1] - p[0][1]], e2 = [p[3][0] - p[0][0], p[3][1] - p[0][1]];
+      const n1 = Math.hypot(...e1), n2 = Math.hypot(...e2);
+      const [run, length, height] = n1 >= n2 ? [e1, n1, n2] : [e2, n2, n1];
+      if (length < 3 * Math.max(height, 1)) continue;
+      const deg = Math.atan2(run[1], run[0]) * 180 / Math.PI;
+      const a = ((((deg + 90) % 180) + 180) % 180) - 90;
+      if (Math.abs(a) <= 30) angles.push([a, length]);
+    }
+    if (!angles.length) return f;
+    angles.sort((a, b) => a[0] - b[0]);
+    const total = angles.reduce((t, [, w]) => t + w, 0);
+    let cum = 0, slant = angles[angles.length - 1][0];
+    for (const [a, w] of angles) { cum += w; if (cum >= total / 2) { slant = a; break; } }
+    if (Math.abs(slant) < 1) return f;
+    const c = Math.cos(-slant * Math.PI / 180), s = Math.sin(-slant * Math.PI / 180);
+    const g = (x, y) => { const [u, v] = f(x, y); return [u * c - v * s, u * s + v * c]; };
+    g.angle = f.angle;
+    return g;
   }
 
   /** Box of the part u0..u1 of a line, in image coordinates. */
@@ -686,10 +732,36 @@
         const row = out[out.length - 1];
         const top = Math.min(...row.map((r) => r.y0)), bottom = Math.max(...row.map((r) => r.y1));
         if (top + 0.15 * h <= cy && cy <= bottom - 0.15 * h) { row.push(it); continue; }
+        // ... or it carries the row on to the left or right, next to its end word and
+        // level with it: a handwritten line climbing or falling, cut in two pieces
+        // (the next line of a page is a line height lower). As neural.py.
+        const left = Math.min(...row.map((r) => r.x0)), right = Math.max(...row.map((r) => r.x1));
+        let end = null, gap = 0;
+        if (it.x0 >= right - 0.2 * h) { end = row.reduce((a, b) => (b.x1 > a.x1 ? b : a)); gap = it.x0 - end.x1; }
+        else if (it.x1 <= left + 0.2 * h) { end = row.reduce((a, b) => (b.x0 < a.x0 ? b : a)); gap = end.x0 - it.x1; }
+        if (end && gap <= 1.5 * h && Math.abs(cy - (end.y0 + end.y1) / 2) <= 0.35 * Math.max(h, end.y1 - end.y0)) { row.push(it); continue; }
       }
       out.push([it]);
     }
     return out;
+  }
+
+  function lineHeight(q) {
+    const d = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+    return Math.min(d(q[0], q[3]), d(q[1], q[2]), d(q[0], q[1]), d(q[2], q[3]));
+  }
+
+  /**
+   * Lines of one or two characters that are small next to the page's text, or
+   * unsure: the edge of a sign's border, a pole, a scratch read as "-J" or "TF".
+   * A page of nothing else keeps them. As _drop_specks in ppocr.py.
+   */
+  function dropSpecks(items) {
+    const chars = (it) => [...it.text].filter((c) => /[\p{L}\p{N}]/u.test(c)).length;
+    const heights = items.filter((it) => chars(it) >= 3).map((it) => lineHeight(it.quad));
+    if (!heights.length) return items;
+    const typical = median(heights);
+    return items.filter((it) => chars(it) >= 3 || (it.score >= 0.8 && lineHeight(it.quad) >= 0.6 * typical));
   }
 
   function median(values) {

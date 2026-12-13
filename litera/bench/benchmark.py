@@ -21,7 +21,7 @@ import time
 
 from litera.core import scripts
 from litera.core.engines import run_tesseract, usable_lang
-from litera.core.metrics import accuracy, bag_f1, cer, wer
+from litera.core.metrics import accuracy, bag_f1, bag_recall, cer, wer
 from litera.core.pipeline import OcrOptions, run_ocr
 from litera.core.preprocess import load_image
 
@@ -68,6 +68,7 @@ def evaluate_labelled(name: str, img, truth: str, meta: dict, engine: str = "aut
     return {
         "case": name, "set": meta.get("set", ""), "condition": meta.get("condition", ""),
         "accuracy": round(accuracy(ref, hyp), 1), "word_f1": round(bag_f1(truth, out["text"], chars), 1),
+        "word_recall": round(bag_recall(truth, out["text"], chars), 1),
         "engine": out["engine"], "model": out.get("model", ""), "language": out["language"],
         "script": out.get("script"), "script_ok": None if not script else out.get("script") == script,
         "language_ok": None if not meta.get("lang") else out["language"] == meta["lang"],
@@ -103,10 +104,12 @@ def summarize_labelled(rows: list[dict]) -> dict:
         groups[r["set"]].append(r)
         groups[f'{r["set"]}/{r["condition"]}'].append(r)
     table = {k: {"n": len(v), "accuracy": avg(v, "accuracy"), "word_f1": avg(v, "word_f1"),
+                 "word_recall": avg(v, "word_recall"),
                  "script_ok": rate(v, "script_ok"), "language_ok": rate(v, "language_ok"),
                  "neural_share": round(100 * sum(r["engine"] == "neural" for r in v) / len(v)),
                  "ms": avg(v, "ms")} for k, v in sorted(groups.items())}
     table["ALL"] = {"n": len(rows), "accuracy": avg(rows, "accuracy"), "word_f1": avg(rows, "word_f1"),
+                    "word_recall": avg(rows, "word_recall"),
                     "script_ok": rate(rows, "script_ok"), "language_ok": rate(rows, "language_ok"),
                     "ms": avg(rows, "ms")}
     return table

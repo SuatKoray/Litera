@@ -77,3 +77,17 @@ def bag_f1(reference: str, hypothesis: str, chars: bool = False) -> float:
         return 0.0
     p, r = match / sum(hyp.values()), match / sum(ref.values())
     return 200 * p * r / (p + r)
+
+
+def bag_recall(reference: str, hypothesis: str, chars: bool = False) -> float:
+    """
+    Share of the reference words read exactly right (order ignored), in percent.
+    For pictures whose reference names only some of the text (the big words of
+    a shop sign, not the small print): extra text read is not counted against.
+    """
+    from collections import Counter
+
+    ref, hyp = Counter(tokens(reference, chars)), Counter(tokens(hypothesis, chars))
+    if not ref:
+        return 100.0
+    return 100 * sum((ref & hyp).values()) / sum(ref.values())

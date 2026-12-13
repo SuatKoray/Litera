@@ -90,7 +90,7 @@
       const low = lower(word, lang);
       const w = [...word], l = [...low];
       if (w.length < MIN_LEN || !lexicon[lang].size || l.length !== w.length || known(low, lang)) return word;
-      if (lang === "tur" && (foldedTur(low) || inflected(low))) return word;
+      if (lang === "tur" && (foldedTur(low) || inflected(low) || lexicon.eng.has(word.toLowerCase()))) return word;  // an English term in Turkish text
       const n = l.length;
       const best = new Array(n + 1).fill(null);
       best[0] = { cost: [0, 0], pieces: 0, cuts: [] };

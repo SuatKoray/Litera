@@ -141,6 +141,7 @@
         const chosen = byUse(word, low, key);
         if (chosen === low) return word;
         if (chosen !== null) return cased(word, chosen);
+        if (eng.has(low)) return word;  // an English word ("generative"), and no Turkish spelling of it in use
       }
       if (restored === null && !words.has(low) && words.has(key)) restored = key;  // "BISIKLET": the capital I's were İ
       if (restored === null && words.has(low)) {

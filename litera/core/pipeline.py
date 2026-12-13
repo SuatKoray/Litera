@@ -203,6 +203,29 @@ def _neural_settles(job, wait: float = 2.0) -> bool:
     return script in ("Han", "Japanese")
 
 
+# A confident neural reading with no more text than this (a sign, a board, a
+# slide, a note) is final: Tesseract is not run at all. Longer printed pages
+# still go to Tesseract, whose dictionaries may read them better.
+NEURAL_FINAL_CONF, NEURAL_FINAL_LETTERS = 90, 600
+
+
+def _neural_suffices(n: OcrOutput | None) -> bool:
+    """
+    Is the neural reading final? On photos of boards, walls, signs and screens
+    it was chosen over Tesseract 92-100% of the time when this confident, and
+    running Tesseract as well (with every writing system tried when its script
+    detection fails on a photo) took up to 25 s more.
+    """
+    if n is None or not n.words or n.mean_conf < NEURAL_FINAL_CONF:
+        return False
+    if sum(ch.isalnum() for ch in n.text) > NEURAL_FINAL_LETTERS:
+        return False
+    script = scripts.detect(n.text)[0]
+    if script == "Latin":
+        return wordsplit.word_share(n.text) >= 0.5 or max(latin_scores(n.text).values(), default=0) >= 3
+    return script in ("Han", "Japanese") or n.mean_conf >= 95
+
+
 def _auto_language(candidates: dict[str, np.ndarray], pre: PreprocessResult | None, psm: int,
                    tried: list[OcrOutput], neural_job=None) -> OcrOutput:
     """
@@ -450,8 +473,10 @@ def _match_script(classic: OcrOutput | None, n: OcrOutput | None, colour: np.nda
     return None
 
 
-def _read_neural(colour: np.ndarray, photo: np.ndarray | None, script: str | None, view: str) -> OcrOutput | None:
+def _read_neural(colour: np.ndarray | None, photo: np.ndarray | None, script: str | None, view: str) -> OcrOutput | None:
     """The neural reading of the preprocessed image, or of the photo as taken when that reads clearly more."""
+    if colour is None:
+        return neural.run_neural(photo, script, PHOTO)
     first = neural.run_neural(colour, script, view)
     if photo is None:
         return first
@@ -822,10 +847,16 @@ def read_page(img: np.ndarray, opts: OcrOptions) -> dict:
     photo = None
     if pre is not None and (pre.document_found or abs(pre.skew_angle) > 0.5 or pre.rotation):
         photo = brighten_colour(normalize_size(img))
+    # Only straightened, not cropped or turned: the network straightens each line
+    # itself, so it reads just the photo as taken (one reading instead of two).
+    photo_only = photo is not None and not pre.document_found and not pre.rotation
     if opts.engine != "classic" and neural.available():
-        neural_job = _POOL.submit(_read_neural, colour, photo, pre.script if pre else None, view)
+        neural_job = _POOL.submit(_read_neural, None if photo_only else colour, photo,
+                                  pre.script if pre else None, view)
 
-    if opts.engine != "neural":
+    # The network reads first: when its reading is final, Tesseract is not run.
+    final = opts.engine == "auto" and neural_job is not None and _neural_suffices(neural_job.result())
+    if opts.engine != "neural" and not final:
         if auto and candidates[view].size > LARGE_PAGE:
             # A full page: language and image variant are decided on its inkiest
             # part, then the page is read once per the two best variants. Same

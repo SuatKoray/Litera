@@ -187,8 +187,10 @@ def lowres(out: pathlib.Path, rng: np.random.Generator) -> None:
 MARKER_FONTS = ["Kalam-Bold.ttf", "Caveat[wght].ttf", "PatrickHand-Regular.ttf", "ArchitectsDaughter-Regular.ttf",
                 "IndieFlower-Regular.ttf", "GloriaHallelujah.ttf", "Itim-Regular.ttf", "Pangolin-Regular.ttf",
                 "Sriracha-Regular.ttf", "Kalam-Regular.ttf", "CaveatBrush-Regular.ttf", "Mynerve-Regular.ttf"]
-WALL_FONTS = ["SedgwickAveDisplay-Regular.ttf", "RubikSprayPaint-Regular.ttf", "RubikWetPaint-Regular.ttf",
-              "Anton-Regular.ttf", "CaveatBrush-Regular.ttf", "Kalam-Bold.ttf", "RubikDirt-Regular.ttf"]
+# Not Sedgwick Ave or Rubik Wet Paint: their small letters look like capitals,
+# so a right reading was scored as a case error.
+WALL_FONTS = ["RubikSprayPaint-Regular.ttf", "Anton-Regular.ttf", "CaveatBrush-Regular.ttf", "Kalam-Bold.ttf",
+              "RubikDirt-Regular.ttf"]
 PLATE_FONTS = ["Oswald[wght].ttf", "Montserrat[wght].ttf", "FiraSans-Bold.ttf", "Lato-Bold.ttf", "Inter[opsz,wght].ttf",
                "OpenSans[wdth,wght].ttf", "SourceSans3[wght].ttf"]
 
