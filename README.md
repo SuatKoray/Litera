@@ -36,7 +36,7 @@ a cheap 640 px webcam; 16 languages in 12 writing systems; and real Turkish docu
 | English handwriting: 19 fonts | 24 | 37.0 % | **99.5 %** | 99.4 % |
 | Signs and screens on busy backgrounds | 32 | 58.5 % | **99.6 %** | 98.5 % |
 | Whiteboards, blackboards, walls, road signs, memes, slides (Turkish and English) | 87 | — | **98.4 %** | — |
-| Cheap webcam: 640 px, noisy, heavily compressed | 40 | 52.7 % | **98.9 %** | 98.4 % |
+| Cheap webcam: 640 px, noisy, heavily compressed | 40 | 52.7 % | **99.5 %** | 98.4 % |
 | 16 languages in 12 writing systems | 27 | 30.0 % | **94.0 %** ¹ | 87.2 % ² |
 | Real Turkish document pages (OCRTurk), photographed | 30 | 58.3 % | **81.4 %** | 73.7 % ³ |
 
