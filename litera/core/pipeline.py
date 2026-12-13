@@ -227,6 +227,19 @@ def _neural_suffices(n: OcrOutput | None) -> bool:
     return script in ("Han", "Japanese") or n.mean_conf >= 95
 
 
+def _language_from_neural(n: OcrOutput | None) -> str | None:
+    """
+    Tesseract's language for a page the network read confidently in Latin script
+    and whose words name the language ("tur+eng" for Turkish or English), or None.
+    """
+    if n is None or n.mean_conf < NEURAL_FINAL_CONF or scripts.detect(n.text)[0] != "Latin":
+        return None
+    name = identify_language(n.text, n.lang, "Latin")
+    if name in ("tur", "eng"):
+        return usable_lang(DEFAULT_LANG)
+    return name if name and is_installed(name) else None
+
+
 def _auto_language(candidates: dict[str, np.ndarray], pre: PreprocessResult | None, psm: int,
                    tried: list[OcrOutput], neural_job=None) -> OcrOutput:
     """
@@ -864,7 +877,14 @@ def read_page(img: np.ndarray, opts: OcrOptions) -> dict:
     # The network reads first: when its reading is final, Tesseract is not run.
     final = opts.engine == "auto" and neural_job is not None and _neural_suffices(neural_job.result())
     if opts.engine != "neural" and not final:
-        if auto and candidates[view].size > LARGE_PAGE:
+        known = _language_from_neural(neural_job.result()) if auto and neural_job is not None else None
+        if known:
+            # The network read the page confidently and its words name the language:
+            # Tesseract reads with that language at once, without trying others first.
+            results = _pmap(lambda kv: run_tesseract(kv[1], lang=known, psm=opts.psm, variant=kv[0]),
+                            candidates.items())
+            best = _refine_layout(candidates, _best(results), opts.psm, results)
+        elif auto and candidates[view].size > LARGE_PAGE:
             # A full page: language and image variant are decided on its inkiest
             # part, then the page is read once per the two best variants. Same
             # decisions, a fraction of the Tesseract runs.
