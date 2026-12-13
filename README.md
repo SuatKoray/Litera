@@ -52,7 +52,7 @@ models for Hebrew, Armenian and Georgian. ³ The phone also reads figure labels 
 
 | Real set | Images | Litera, computer | Litera, phone |
 |---|---:|---:|---:|
-| Turkish handwriting by 51 writers ([turkish-handwriting-dataset](https://github.com/firatkizilirmakk/turkish-handwriting-dataset), line scans and photographed pages): characters | 126 | 78.1 % | **80.1 %** |
+| Turkish handwriting by 51 writers ([turkish-handwriting-dataset](https://github.com/firatkizilirmakk/turkish-handwriting-dataset), line scans and photographed pages): characters | 126 | 80.4 % | 80.4 % |
 | Turkish street signs, shop fronts and posters photographed with phones ([MTST 200](https://github.com/mubastan/mtst200)): labelled words found | 100 | 85.0 % | **85.4 %** |
 
 The sign photos label only the main words of each picture (not the small print), so for them the
