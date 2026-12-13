@@ -32,19 +32,32 @@ a cheap 640 px webcam; 16 languages in 12 writing systems; and real Turkish docu
 
 | Set | Images | Plain Tesseract | Litera, computer | Litera, phone |
 |---|---:|---:|---:|---:|
-| Turkish handwriting: 14 fonts, 8 inks, 9 papers, dim / shadow / blur | 48 | 42.0 % | **97.8 %** | 97.3 % |
-| English handwriting: 19 fonts | 24 | 37.0 % | 99.2 % | **99.4 %** |
-| Signs and screens on busy backgrounds | 32 | 58.5 % | **99.5 %** | 98.5 % |
+| Turkish handwriting: 14 fonts, 8 inks, 9 papers, dim / shadow / blur | 48 | 42.0 % | **98.5 %** | 97.3 % |
+| English handwriting: 19 fonts | 24 | 37.0 % | **99.5 %** | 99.4 % |
+| Signs and screens on busy backgrounds | 32 | 58.5 % | **99.6 %** | 98.5 % |
+| Whiteboards, blackboards, walls, road signs, memes, slides (Turkish and English) | 87 | — | **98.4 %** | — |
 | Cheap webcam: 640 px, noisy, heavily compressed | 40 | 52.7 % | **98.9 %** | 98.4 % |
 | 16 languages in 12 writing systems | 27 | 30.0 % | **94.0 %** ¹ | 87.2 % ² |
 | Real Turkish document pages (OCRTurk), photographed | 30 | 58.3 % | **81.4 %** | 73.7 % ³ |
 
-Character accuracy (100 − CER). *Plain Tesseract* reads the photo as it is with Turkish + English. The
+Character accuracy (100 − CER). *Plain Tesseract* reads the photo as it is with Turkish + English.
+On the boards set the language was named right on 98.9 % of the images, in 3.1 s on average (2-core
+test machine). The
 writing system was named right on every image of the first four sets, the language on 98–100 %.
 On document pages the order-free word score is 88.8 %: most of the remaining gap is reading order in
 tables and multi-column layouts, not misread words.
 ¹ Measured on Windows, whose Tesseract has the Armenian, Georgian and Greek data. ² The phone has no
 models for Hebrew, Armenian and Georgian. ³ The phone also reads figure labels the reference text leaves out.
+**Real photos.** Generated pictures show where the reader is weak; real ones show how good it is:
+
+| Real set | Images | Litera, computer |
+|---|---:|---:|
+| Turkish handwriting by 51 writers ([turkish-handwriting-dataset](https://github.com/firatkizilirmakk/turkish-handwriting-dataset), line scans and photographed pages) | 126 | 78.1 % characters |
+| Turkish street signs, shop fronts and posters photographed with phones ([MTST 200](https://github.com/mubastan/mtst200)) | 100 | 85.0 % of the labelled words found |
+
+The sign photos label only the main words of each picture (not the small print), so for them the
+share of labelled words read exactly right is the fair measure.
+
 Reproduce with `python -m litera.bench.make_sets`, `python -m litera.bench.benchmark --sets data/bench`
 (computer) and `python tests/phone/bench.py <models> data/bench` (phone).
 
@@ -173,9 +186,10 @@ upload ─► pages (image or PDF) ─► resize ─► page detection + perspec
        ─► grayscale (ink polarity decides inversion) ─► noise estimate ─► non-local means
        ─► shadow removal ─► CLAHE ─► orientation + script (Tesseract OSD, turn verified)
        ─► skew estimate ─► adaptive ∪ Otsu threshold, speck removal
-       ─► Tesseract LSTM on 3 candidate images ─► writing system verified ─┐
-       ─► PP-OCRv6 on the colour image and the photo as taken (in parallel) ─┴► engine choice
-       ─► word gaps and Turkish letters restored ─► writing system + language named
+       ─► PP-OCRv6: text map ─► line regions cut out (ROI) ─► each line read ─┐
+          (a confident reading of a board, sign, slide or note is final)       │
+       ─► Tesseract LSTM on 3 candidate images ─► writing system verified ─────┴► engine choice
+       ─► word gaps, Turkish letters and misread words restored ─► writing system + language named
 ```
 
 | Step | Method | Why |
@@ -190,8 +204,13 @@ upload ─► pages (image or PDF) ─► resize ─► page detection + perspec
 | Threshold | Gaussian adaptive ∪ Otsu, connected-component filter | Clean black text on white |
 | Recognition | Tesseract 5 LSTM on cleaned, binary and geometry-only images | Each candidate fails differently; the most confident wins |
 | Neural recognition | PP-OCRv6 DBNet text detection (minimum-area boxes, unclip), perspective-straightened lines, orientation classifier, multilingual SVTR recogniser (18,707 characters) with CTC; single-alphabet models and turned lines tried on lines it cannot read ([`ppocr.py`](litera/core/ppocr.py), the same as the phone's [`engine.js`](web/static/local/engine.js)) | Handwriting, coloured ink, signs, low-quality camera frames; one box per word |
+| Line order | Lines levelled by their common slant before the reading order is worked out; a handwritten line that climbs or falls is joined back into one row; one- and two-letter specks next to real text dropped | A page photographed askew or a slanted line is still read line by line |
+| Second look | A weak reading (unsure, or a "line" as big as the picture) is read again at a smaller detector scale and kept when it reads clearly more | Hairline lettering, very large letters |
+| Fast path | A confident neural reading (≥ 90 %, up to 600 letters, real words) is final and Tesseract is not run | Boards, signs and notes in about 3 s instead of up to 25 s |
 | Engine choice | A very confident neural reading that covers the text wins; Tesseract kept at ≥ 90 % confidence; otherwise the clearly more confident engine | Dictionaries win on dense print, the network on photos and handwriting |
-| Language | Distinctive letters and function words; Turkish and English word lists when they cannot tell; no name rather than a guess | A Turkish sign is not named Portuguese |
+| Turkish letters | Each word's spelling chosen by how often it is used (2 million words of Turkish subtitles, [`tr_freq.txt.gz`](litera/data/tr_freq.txt.gz)): "sise" → "şişe", "BISIKLET" → "BİSİKLET", "acil" stays | The network often drops ş, ğ, ı and the dot of İ |
+| Speller | An unknown word one letter away from one common word ("zoman" → "zaman", "dinya" → "dünya"); never a known word or a known stem with suffixes | Handwriting misreads |
+| Language | Distinctive letters and function words; the share of common Turkish or English words; no name rather than a guess | "Yapay zekâ a ve görüntü" is not Czech, "No smoking" not Spanish |
 
 In automatic mode:
 

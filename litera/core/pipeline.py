@@ -592,7 +592,7 @@ def identify_language(text: str, model: str, script: str | None, explicit: bool 
         fw = function_words(text)
         # Mostly common Turkish (or English) words, and fewer than two function words
         # of another language: "Yapay zekâ a ve görüntü" is not Czech, "No smoking" not Spanish.
-        tr_share, en_share = turkish.word_shares(text)
+        tr_share, en_share = turkish.word_shares(turkish.fix_letters(text))  # "ECZANESÍ" counts as "ECZANESİ"
         others = fw.get(top_lang, 0) * len(WORDS.findall(text)) / 10 if top_lang else 0
         if tr_share >= 0.5 and others <= 2:
             return "tur"
@@ -654,16 +654,14 @@ def _looks_turkish(text: str, lang_hint: str | None) -> bool:
         return False
     if lang_hint == "tur":
         return True
+    named = identify_language(text, "neural/multi", "Latin")  # the name the result will carry
+    if named:
+        return named == "tur"
     scores = latin_scores(text)
-    evidence = wordsplit.evidence(text)
     if not scores:
-        return evidence != "eng"  # no evidence either way: Litera's default language
+        return wordsplit.evidence(text) != "eng"  # no evidence either way: Litera's default language
     top, value = scores.most_common(1)[0]
-    if top in ("tur", "aze") or scores.get("tur", 0.0) >= 0.8 * value:
-        return True
-    # Turkish words, unless another language has more function words (as identify_language).
-    fw = function_words(text)
-    return evidence == "tur" and fw.get(top, 0) <= fw.get("tur", 0)
+    return top in ("tur", "aze") or scores.get("tur", 0.0) >= 0.8 * value
 
 
 # CJK punctuation the multilingual network sometimes writes inside Latin text.

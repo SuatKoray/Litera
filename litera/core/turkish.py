@@ -83,6 +83,7 @@ ENGLISH = DATA.with_name("en_words.txt.gz")
 # A spelling wins over the one read when it is used this many times as often,
 # and over one with Turkish letters the reader wrote (öldü / oldu) only by far.
 SWITCH, SWITCH_AWAY, MIN_USE = 5, 20, 20
+SWITCH_SHORT = 8  # two-letter words: "su" (water) stays, though "şu" is used 5.7 times as often
 
 
 @functools.lru_cache(maxsize=1)
@@ -207,7 +208,7 @@ def _by_use(word: str, low: str, key: str) -> str | None:
     used, best_used = freq.get(low, 0.0), freq[best]
     if best == low:
         return low
-    need = SWITCH_AWAY if _takes_away(word, best) else SWITCH
+    need = SWITCH_AWAY if _takes_away(word, best) else SWITCH if len(low) > 2 else SWITCH_SHORT
     if best_used >= max(need * used, MIN_USE):
         if _english_in_capitals(word, low, best):
             return low
@@ -250,9 +251,9 @@ def _disharmony(word: str) -> int:
 # Frequent words whose unaccented spelling also appears in the word list (it
 # was built from web text, which is full of them). Their Turkish spelling wins.
 PREFER = {fold(w): w for w in """
-    için çok şey şeyi şeyler şu şunu şimdi şöyle böyle işte iş işler işleme değil değiliz çünkü
+    için çok şey şeyi şeyler şunu şimdi şöyle böyle işte iş işler işleme değil değiliz çünkü
     artık sıra şarj şehir kişi kişiler başka başladı aşk şekil şekilde düşün düşünce
-    güzel gün günü bugün yarın dün hiç hiçbir niçin neşe kış yaş yaşam doğru doğal
+    güzel gün günü bugün yarın dün hiç hiçbir niçin neşe kış yaşam doğru doğal
     ağaç öğrenci öğretmen ödev sınav sınıf soru sorun okul kitap yazı yazılı ışık karşı
     teşekkür lütfen hoşça hoş geldiniz görüşürüz merhaba sevgi şarkı müzik çalış çalışma
     """.split()}

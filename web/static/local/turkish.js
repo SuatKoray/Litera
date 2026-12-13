@@ -43,9 +43,9 @@
     return out;
   }
 
-  const PREFER_WORDS = `için çok şey şeyi şeyler şu şunu şimdi şöyle böyle işte iş işler işleme değil değiliz çünkü
+  const PREFER_WORDS = `için çok şey şeyi şeyler şunu şimdi şöyle böyle işte iş işler işleme değil değiliz çünkü
     artık sıra şarj şehir kişi kişiler başka başladı aşk şekil şekilde düşün düşünce
-    güzel gün günü bugün yarın dün hiç hiçbir niçin neşe kış yaş yaşam doğru doğal
+    güzel gün günü bugün yarın dün hiç hiçbir niçin neşe kış yaşam doğru doğal
     ağaç öğrenci öğretmen ödev sınav sınıf soru sorun okul kitap yazı yazılı ışık karşı
     teşekkür lütfen hoşça hoş geldiniz görüşürüz merhaba sevgi şarkı müzik çalış çalışma`.split(/\s+/);
   const PREFER = new Map(PREFER_WORDS.map((w) => [fold(w), w]));
@@ -53,6 +53,7 @@
   // A spelling wins over the one read when it is used this many times as often,
   // and over one with Turkish letters the reader wrote (öldü / oldu) only by far.
   const SWITCH = 5, SWITCH_AWAY = 20, MIN_USE = 20;
+  const SWITCH_SHORT = 8;  // two-letter words: "su" (water) stays, though "şu" is used 5.7 times as often
   // The speller: an unknown word one letter away from a common one ("zoman" ->
   // "zaman", "dinya" -> "dünya"), when that one is used this often and this many
   // times as often as any other one letter away. As turkish.py.
@@ -151,7 +152,7 @@
       }
       const used = use.freq.get(low) || 0;
       if (best === low) return low;
-      const need = takesAway(word, best) ? SWITCH_AWAY : SWITCH;
+      const need = takesAway(word, best) ? SWITCH_AWAY : [...low].length > 2 ? SWITCH : SWITCH_SHORT;
       if (bestUsed >= Math.max(need * used, MIN_USE)) return englishInCapitals(word, low, best) ? low : best;
       return used ? low : null;
     }

@@ -976,7 +976,7 @@
     const fw = functionWords(text, data);
     // Mostly common Turkish (or English) words, and fewer than two function words of
     // another language: "Yapay zekâ a ve görüntü" is not Czech, "No smoking" not Spanish.
-    const [trShare, enShare] = restorer && restorer.wordShares ? restorer.wordShares(text, englishOnly(data)) : [0, 0];
+    const [trShare, enShare] = restorer && restorer.wordShares ? restorer.wordShares(words ? words.fixLetters(text) : text, englishOnly(data)) : [0, 0];
     const others = top ? (fw[top] || 0) * (text.match(/\p{L}+/gu) || []).length / 10 : 0;
     const turkish = lang ? lang === "tur"
       : ((top === "tur" || top === "aze") && score >= 0.8) || (trShare >= 0.5 && others <= 2) ||
