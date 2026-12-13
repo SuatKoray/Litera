@@ -145,6 +145,11 @@ def word_share(text: str) -> float:
     return known / sum(len(t) for t in tokens)
 
 
+_EN_SPELLING = re.compile(r"[qwx]|th|sh|ch|ph|gh|ck|ee|oo|ou|ea|(?:ing|ed|ly|ry|tion|ness|ment|ous|ght)$"
+                          r"|[bcdfghklmnprstvz]y$")
+_TR_SPELLING = re.compile(r"[çğıöşüâî]|(?:lar|ler|dır|dir|dur|dür|yor|mak|mek|sız|siz|lık|lik)$")
+
+
 def evidence(text: str) -> str | None:
     """
     "tur" or "eng" when the correctly spaced words of the text clearly belong
@@ -163,4 +168,13 @@ def evidence(text: str) -> str | None:
         return "tur"
     if en_hits >= 0.5 * total and en_hits > 1.2 * tr_hits:
         return "eng"
+    # Both lists know the words (the Turkish one is from the web and holds many
+    # English words): spelling decides. Turkish has no q, w, x, no th/sh/ch/ee/oo,
+    # and English words do not end in -lar or -yor.
+    en_o = sum(1 for t in tokens if _EN_SPELLING.search(t.lower()))
+    tr_o = sum(1 for t in tokens if _TR_SPELLING.search(turkish.lower_tr(t)))
+    if en_hits >= 0.5 * total and en_o > tr_o:
+        return "eng"
+    if tr_hits >= 0.5 * total and tr_o > en_o:
+        return "tur"
     return None

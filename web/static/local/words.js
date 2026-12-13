@@ -29,6 +29,8 @@
     "[ıiuü]?k", "[ıiuü]?l[ae]r", "sin", "s[ıiuü]n", "y[ıiuü]z", "d[ıiuü]m", "t[ıiuü]", "[ıiuü]t", "t",
   ].join("|") + ")+$");
   const TOKEN = /\p{L}+/gu;
+  const EN_SPELLING = /[qwx]|th|sh|ch|ph|gh|ck|ee|oo|ou|ea|(?:ing|ed|ly|ry|tion|ness|ment|ous|ght)$|[bcdfghklmnprstvz]y$/;
+  const TR_SPELLING = /[çğıöşüâî]|(?:lar|ler|dır|dir|dur|dür|yor|mak|mek|sız|siz|lık|lik)$/;
   const VOWEL = /[aeıioöuüyâîû]/;
 
   // Letters of other Latin alphabets the recogniser writes in Turkish words,
@@ -119,6 +121,12 @@
       }
       if (tr >= 0.5 * total && tr > 1.2 * en) return "tur";
       if (en >= 0.5 * total && en > 1.2 * tr) return "eng";
+      // Both lists know the words (the Turkish one is from the web and holds many
+      // English words): spelling decides, as wordsplit.evidence.
+      const enO = tokens.filter((t) => EN_SPELLING.test(t.toLowerCase())).length;
+      const trO = tokens.filter((t) => TR_SPELLING.test(T.lowerTr(t))).length;
+      if (en >= 0.5 * total && enO > trO) return "eng";
+      if (tr >= 0.5 * total && trO > enO) return "tur";
       return null;
     }
 

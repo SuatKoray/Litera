@@ -49,6 +49,13 @@ MODELS = {
                        "d6f0a906580e3fa6b324a318718f1f31f268b6ea8ef985f91c2012a37f52c91e"),
     "rec-ta": ("PP-OCRv5/rec/ta_PP-OCRv5_rec_mobile.onnx", "a42448808b7dea87597336f12438935f40353f1949e8360acd9e06b4da21bfe1"),
     "rec-te": ("PP-OCRv5/rec/te_PP-OCRv5_rec_mobile.onnx", "a3690451b50028a09a3316a1274f7c05728151ea3f8fd392696397a7fefcbd92"),
+    # Larger and Latin-only readers, measured against the ones above on real handwriting and signs.
+    "rec-latin": ("PP-OCRv5/rec/latin_PP-OCRv5_rec_mobile.onnx",
+                  "b20bd37c168a570f583afbc8cd7925603890efbcdc000a59e22c269d160b5f5a"),
+    "rec-multi-medium": ("PP-OCRv6/rec/PP-OCRv6_rec_medium.onnx",
+                         "eef444829dbbe18d7fea59a3f6eb75647518d2b3a9568d27c92e42940204894b"),
+    "det-medium": ("PP-OCRv6/det/PP-OCRv6_det_medium.onnx",
+                   "92078b7355007ccfffcd4c8cd441a3afd4538904d06881b29a155e1e679907c2"),
 }
 
 # Languages offered on the phone, by the recogniser that reads them.

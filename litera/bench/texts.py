@@ -91,3 +91,35 @@ SIGNS = {
     "korean.png": (None, None, "서울 평양\nSeoul Pyeongyang\n56Km 205Km"),
     "thai.jpg": ("tha", "Thai", "เส้นทางลัด\nเพชรบุรี"),
 }
+
+# What a class demo writes on a board, a wall or a sign (Turkish and English).
+BOARD_TR = [
+    "Görüntü İşleme Dersi\nOptik Karakter Tanıma", "Bugünün konusu:\nkenar bulma ve eşikleme",
+    "Sınav tarihi: 15 Aralık\nSaat 10:30, Derslik 204", "Ödev: Canny algoritmasını\nPython ile uygulayın",
+    "Merhaba dünya!\nBu yazıyı okuyabiliyor musun?", "Ağaç, çiçek, böcek, ışık\nüzüm, göğüs, şişe, öğün",
+    "Yapay zekâ ve görüntü\nişleme birlikte çalışır", "Tekirdağ Namık Kemal\nÜniversitesi, Çorlu",
+    "Kahvaltı 08:00 - 09:30\nÖğle yemeği 12:00", "Şimdi bir örnek yapalım\nve sonucu inceleyelim",
+    "Gri seviye dönüşümü\nhistogram eşitleme", "Proje sunumları\npazartesi günü başlıyor",
+]
+BOARD_EN = [
+    "Image Processing\nLecture 12: OCR", "Homework due Friday\nRead chapter five", "Hello world!\nCan you read this?",
+    "The quick brown fox\njumps over the lazy dog", "Exam on December 15\nRoom 204 at 10:30",
+    "Edge detection and\nthresholding today", "Keep calm and\ncarry on coding", "Group projects start\non Monday",
+]
+WALL_TR = ["Hayat güzel", "Umut her zaman var", "Sanat sokakta", "Kendine iyi bak", "Özgürlük", "Gülümse",
+           "Çorlu seni seviyor", "Hayallerin peşinden git"]
+WALL_EN = ["Stay strong", "Love is all you need", "Dream big", "Never give up", "Art is everywhere", "Be kind"]
+SIGN_TR = ["Atatürk Caddesi", "Cumhuriyet Mahallesi", "İstiklal Sokak", "ÇIKIŞ", "GİRİŞ", "Kütüphane",
+           "Dikkat! Islak zemin", "Sigara içilmez", "Yangın merdiveni", "Otopark", "Çorlu 15 km\nTekirdağ 52 km",
+           "Mühendislik Fakültesi", "Acil çıkış", "Öğrenci işleri"]
+SIGN_EN = ["Main Street", "EXIT", "Library", "Wet floor", "No smoking", "Emergency exit", "Parking",
+           "Open 24 hours", "Push", "Staff only"]
+MEME_TR = [("GÖRÜNTÜ İŞLEME ÖDEVİ", "SON GECEYE KALDI"), ("KOD ÇALIŞIYOR", "AMA NEDENİNİ BİLMİYORUM"),
+           ("HOCA SINAV KOLAY DEDİ", "SINAV KOLAY DEĞİLDİ"), ("BİR ŞEY OLMAZ DEDİM", "HER ŞEY OLDU")]
+MEME_EN = [("WHEN THE CODE WORKS", "ON THE FIRST TRY"), ("ONE DOES NOT SIMPLY", "READ HANDWRITING"),
+           ("IT WORKS ON MY MACHINE", "SHIP IT")]
+SLIDES_TR = [("Optik Karakter Tanıma", ["Görüntüyü al", "Metni bul ve kes", "Satırları oku", "Dili belirle"]),
+             ("Proje Takvimi", ["Ekim: veri toplama", "Kasım: model seçimi", "Aralık: sunum"]),
+             ("Neden OCR?", ["Belgeleri arşivlemek", "Tabelaları okumak", "Erişilebilirlik"])]
+SLIDES_EN = [("Optical Character Recognition", ["Capture the image", "Find and crop the text", "Read each line"]),
+             ("Project Timeline", ["October: data", "November: models", "December: demo"])]

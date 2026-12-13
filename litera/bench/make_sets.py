@@ -37,7 +37,9 @@ import cv2
 import numpy as np
 
 from . import camera
-from .texts import ENGLISH, HAND_FONTS_EN, HAND_FONTS_TR, SCRIPT_FONTS, SCRIPTS, SIGNS
+from . import boards as board_photos
+from .texts import (BOARD_EN, BOARD_TR, ENGLISH, HAND_FONTS_EN, HAND_FONTS_TR, MEME_EN, MEME_TR, SCRIPT_FONTS,
+                    SCRIPTS, SIGN_EN, SIGN_TR, SIGNS, SLIDES_EN, SLIDES_TR, WALL_EN, WALL_TR)
 
 SYSTEM_FONT_DIRS = ["/usr/share/fonts", "/usr/local/share/fonts", r"C:\Windows\Fonts"]
 SIGN_FONTS = ["DejaVuSans-Bold.ttf", "LiberationSans-Bold.ttf", "Montserrat[wght].ttf", "NotoSans[wdth,wght].ttf"]
@@ -181,6 +183,133 @@ def lowres(out: pathlib.Path, rng: np.random.Generator) -> None:
                  img_path.with_suffix(".txt").read_text(encoding="utf-8"), meta)
 
 
+# Fonts for boards, walls and signs (Google Fonts, all with every Turkish letter).
+MARKER_FONTS = ["Kalam-Bold.ttf", "Caveat[wght].ttf", "PatrickHand-Regular.ttf", "ArchitectsDaughter-Regular.ttf",
+                "IndieFlower-Regular.ttf", "GloriaHallelujah.ttf", "Itim-Regular.ttf", "Pangolin-Regular.ttf",
+                "Sriracha-Regular.ttf", "Kalam-Regular.ttf", "CaveatBrush-Regular.ttf", "Mynerve-Regular.ttf"]
+WALL_FONTS = ["SedgwickAveDisplay-Regular.ttf", "RubikSprayPaint-Regular.ttf", "RubikWetPaint-Regular.ttf",
+              "Anton-Regular.ttf", "CaveatBrush-Regular.ttf", "Kalam-Bold.ttf", "RubikDirt-Regular.ttf"]
+PLATE_FONTS = ["Oswald[wght].ttf", "Montserrat[wght].ttf", "FiraSans-Bold.ttf", "Lato-Bold.ttf", "Inter[opsz,wght].ttf",
+               "OpenSans[wdth,wght].ttf", "SourceSans3[wght].ttf"]
+
+
+def board(out: pathlib.Path, fonts: Fonts, rng: np.random.Generator) -> None:
+    """Whiteboards, blackboards, walls, street signs and pictures from the internet."""
+    marker, wall, plate = fonts.get(MARKER_FONTS), fonts.get(WALL_FONTS), fonts.get(PLATE_FONTS)
+    anton = fonts.get(["Anton-Regular.ttf"])[0]
+    n = 0
+
+    def put(kind: str, img: np.ndarray, text: str, lang: str, extra: dict | None = None) -> None:
+        nonlocal n
+        save(out / "board", f"{n:03d}_{kind}", img, text,
+             {"set": "board", "condition": kind, "lang": lang, "script": "Latin", **(extra or {})})
+        n += 1
+
+    texts = [(t, "tur") for t in BOARD_TR] + [(t, "eng") for t in BOARD_EN]
+    for i, (text, lang) in enumerate(texts):  # 20 whiteboards, 6 of them seen from the back of the room
+        font = marker[i % len(marker)]
+        ink = list(board_photos.MARKERS)[i % 4]
+        far = i % 10 in (3, 7, 9)
+        put("whiteboard_far" if far else "whiteboard", board_photos.whiteboard_photo(text, font, rng, ink=ink, far=far),
+            text, lang, {"font": pathlib.Path(font).name, "ink": ink})
+    for i in range(12):  # blackboards
+        text, lang = texts[(i * 7 + 3) % len(texts)]
+        chalk = list(board_photos.CHALKS)[i % 3]
+        put("blackboard", board_photos.blackboard_photo(text, marker[(i + 5) % len(marker)], rng, chalk=chalk),
+            text, lang, {"chalk": chalk})
+    walls = [(t, "tur") for t in WALL_TR] + [(t, "eng") for t in WALL_EN]
+    for i, (text, lang) in enumerate(walls):
+        kind = ["brick", "concrete", "painted"][i % 3]
+        put(f"wall_{kind}", board_photos.wall_photo(text, wall[i % len(wall)], rng, wall=kind), text, lang)
+    signs = [(t, "tur") for t in SIGN_TR] + [(t, "eng") for t in SIGN_EN]
+    for i, (text, lang) in enumerate(signs):
+        put("sign", board_photos.sign_photo(text, plate[i % len(plate)], rng, plate=i % len(board_photos.SIGN_PLATES)),
+            text, lang)
+    for top, bottom, lang in [(*m, "tur") for m in MEME_TR] + [(*m, "eng") for m in MEME_EN]:
+        put("meme", board_photos.meme_image(top, bottom, anton, rng), f"{top}\n{bottom}", lang)
+    for k, (title, bullets, lang) in enumerate([(*s, "tur") for s in SLIDES_TR] + [(*s, "eng") for s in SLIDES_EN]):
+        for width in (1280, 640):  # as published, and the small copy a search engine shows
+            img = board_photos.slide_image(title, bullets, plate[k % len(plate)], plate[(k + 3) % len(plate)], rng,
+                                           width=width)
+            put("slide" if width > 1000 else "slide_small", img, "\n".join([title, *bullets]), lang)
+
+
+def real_handwriting(out: pathlib.Path, repo: pathlib.Path | None, rng: np.random.Generator,
+                     per_writer: int = 2, pages: int = 24) -> None:
+    """
+    Real Turkish handwriting from 51 writers (github.com/firatkizilirmakk/turkish-handwriting-dataset,
+    for academic use): scanned lines as they are, and pages of a writer's lines photographed on a desk.
+    """
+    if not repo:
+        return
+    import csv
+
+    rows = list(csv.DictReader((repo / "turkish_handwriting.csv").open(encoding="utf-8"), ))
+    by_writer: dict[str, list[dict]] = {}
+    for r in rows:
+        by_writer.setdefault(r["writer_id"], []).append(r)
+    for wid, lines in sorted(by_writer.items()):
+        for k in rng.choice(len(lines), size=min(per_writer, len(lines)), replace=False):
+            r = lines[int(k)]
+            save(out / "real_hand", f"line_{pathlib.Path(r['image_path']).stem}", cv2.imread(str(repo / r["image_path"])),
+                 r["text"], {"set": "real_hand", "condition": "line_scan", "lang": "tur", "script": "Latin",
+                             "writer": wid})
+    for wid in sorted(by_writer)[:pages]:
+        lines = by_writer[wid]
+        start = int(rng.integers(0, max(1, len(lines) - 6)))
+        chunk = lines[start:start + 6]
+        imgs = [cv2.imread(str(repo / r["image_path"])) for r in chunk]
+        width = max(i.shape[1] for i in imgs) + 120
+        page = np.full((sum(i.shape[0] + 18 for i in imgs) + 160, width, 3), 255, np.uint8)
+        y = 80
+        for im in imgs:
+            page[y:y + im.shape[0], 60:60 + im.shape[1]] = im
+            y += im.shape[0] + 18
+        page = cv2.cvtColor(page, cv2.COLOR_BGR2RGB).astype(np.float32)
+        cond = ["normal", "dim", "shadow"][int(rng.integers(3))]
+        photo = camera.place_on_desk(page, rng, tilt=0.06, out_long_side=int(rng.choice([1600, 2000])))
+        photo = camera.lighting(photo, rng, dim=rng.uniform(0.5, 0.65) if cond == "dim" else rng.uniform(0.85, 1.05),
+                                shadow=cond == "shadow")
+        photo = camera.sensor(photo, rng, blur=rng.uniform(0.3, 1.0), noise=rng.uniform(2, 6),
+                              jpeg=int(rng.integers(70, 90)))
+        save(out / "real_hand", f"page_{wid}_{cond}", photo, "\n".join(r["text"] for r in chunk),
+             {"set": "real_hand", "condition": f"page_{cond}", "lang": "tur", "script": "Latin", "writer": wid})
+
+
+def real_scene(out: pathlib.Path, repo: pathlib.Path | None, every: int = 2) -> None:
+    """
+    Real Turkish scene text photographed with phones: signs, plates, posters, shop
+    fronts (MTST 200, github.com/mubastan/mtst200; images1-3.zip and labels.zip
+    unpacked into one folder). The text is the annotated words, grouped into
+    lines top to bottom; score these by word F1 more than by character order.
+    """
+    if not repo:
+        return
+    for n in range(1, 201, every):
+        img_path, label_path = repo / f"{n}.jpg", repo / "labels" / f"{n}.jpg.labels.txt"
+        if not img_path.exists() or not label_path.exists():
+            continue
+        boxes = []
+        for line in label_path.read_text(encoding="utf-8", errors="ignore").splitlines()[1:]:
+            parts = line.split(" ", 5)
+            if len(parts) == 6 and parts[5].strip():
+                _, x, y, w, h, text = parts
+                boxes.append((int(x), int(y), int(w), int(h), text.strip()))
+        if not boxes:
+            continue
+        boxes.sort(key=lambda b: b[1] + b[3] / 2)
+        rows: list[list[tuple]] = []
+        for b in boxes:  # same row when the vertical centres are within half a box height
+            if rows and abs((rows[-1][0][1] + rows[-1][0][3] / 2) - (b[1] + b[3] / 2)) < 0.5 * min(rows[-1][0][3], b[3]):
+                rows[-1].append(b)
+            else:
+                rows.append([b])
+        text = "\n".join(" ".join(b[4] for b in sorted(r, key=lambda b: b[0])) for r in rows)
+        save(out / "real_scene", f"mtst_{n:03d}", cv2.imread(str(img_path)), text,
+             {"set": "real_scene", "condition": "phone_photo", "lang": "tur", "script": "Latin",
+              "source": f"MTST200 {n}.jpg"})
+
+
 def real(out: pathlib.Path, sroie: pathlib.Path | None, tess: pathlib.Path | None,
          easyocr: pathlib.Path | None, receipts: int = 30) -> None:
     """Real images with known text, from the checkouts given."""
@@ -214,6 +343,9 @@ def main() -> None:
     ap.add_argument("--sroie", type=pathlib.Path, help="checkout of github.com/zzzDavid/ICDAR-2019-SROIE")
     ap.add_argument("--tesseract-test", type=pathlib.Path, help="checkout of github.com/tesseract-ocr/test")
     ap.add_argument("--easyocr", type=pathlib.Path, help="checkout of github.com/JaidedAI/EasyOCR")
+    ap.add_argument("--tr-hand", type=pathlib.Path,
+                    help="checkout of github.com/firatkizilirmakk/turkish-handwriting-dataset")
+    ap.add_argument("--mtst", type=pathlib.Path, help="MTST 200 images and labels (github.com/mubastan/mtst200)")
     ap.add_argument("--seed", type=int, default=2026)
     ap.add_argument("--docs", type=int, default=30)
     ap.add_argument("--hand", type=int, default=48)
@@ -230,6 +362,9 @@ def main() -> None:
     scripts(fonts, args.out, rng)
     lowres(args.out, rng)
     real(args.out, args.sroie, args.tesseract_test, args.easyocr)
+    board(args.out, fonts, rng)
+    real_handwriting(args.out, args.tr_hand, rng)
+    real_scene(args.out, args.mtst)
     for d in sorted(p for p in args.out.iterdir() if p.is_dir()):
         print(f"{d.name:10} {len(list(d.glob('*.jpg')))} images")
 
