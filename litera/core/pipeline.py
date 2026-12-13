@@ -34,6 +34,7 @@ AUTO = "auto"
 DEFAULT_MARGIN = 1.02    # another model must beat Turkish+English by 2% to replace it
 UNSURE_CONF = 70.0       # below this, OSD's "no script" verdict is double-checked
 STRONG_GUESS = 1.5       # language-ID evidence at which a guessed model is trusted
+WORDS = re.compile(r"[^\W\d_]+")
 GUESS_TOLERANCE = 0.85   # ...as long as its OCR score is within 15% of the first pass
 SHORT_TEXT_WORDS = 40    # short texts are also read as a single block
 LARGE_PAGE = 2_500_000   # pixels above which decisions are made on a part of the page
@@ -589,8 +590,16 @@ def identify_language(text: str, model: str, script: str | None, explicit: bool 
         if top_lang in ("tur", "aze") and top_score >= 0.8:
             return "tur"
         fw = function_words(text)
+        # Mostly common Turkish (or English) words, and fewer than two function words
+        # of another language: "Yapay zekâ a ve görüntü" is not Czech, "No smoking" not Spanish.
+        tr_share, en_share = turkish.word_shares(text)
+        others = fw.get(top_lang, 0) * len(WORDS.findall(text)) / 10 if top_lang else 0
+        if tr_share >= 0.5 and others <= 2:
+            return "tur"
         if evidence == "tur" and fw.get(top_lang, 0) <= fw.get("tur", 0):
             return "tur"
+        if en_share >= 0.6 and tr_share < 0.2 and (top_lang == "eng" or others < 2):
+            return "eng"
         if top_score >= STRONG_GUESS:
             return top_lang
         # Too little to tell: Turkish or English words, else no name rather than a guess.
@@ -937,6 +946,9 @@ def read_page(img: np.ndarray, opts: OcrOptions) -> dict:
             {"key": s.key, "ms": round(s.ms), "params": s.params, "image": encode_image(s.image)}
             for s in pre.steps
         ]
+        # How the network read it: text found, line regions cut out, lines read.
+        page["steps"] += [{"key": key, "ms": round(ms), "params": params, "image": encode_image(picture, max_side=900)}
+                          for key, ms, params, picture in (neural.step_pictures(n) if n is not None else [])]
     return page
 
 

@@ -486,6 +486,15 @@
      * probe: script models to try when the reading is weak, cls}.
      */
     async function read(img, opts = {}) {
+      const first = await readOnce(img, opts);
+      if (opts.retry === false || (opts.maxSide || 1600) <= 1024 || !weak(first)) return first;
+      // Hairline letters and some large lettering only show at a smaller detector
+      // scale: one more look at 1024 px, kept when it reads clearly more (as neural.py).
+      const again = await readOnce(img, { ...opts, maxSide: 1024 });
+      return quality(again) > 1.2 * quality(first) ? again : first;
+    }
+
+    async function readOnce(img, opts = {}) {
       const t0 = now();
       const timings = {};
       let pad = 0;
@@ -609,6 +618,18 @@
     }
 
     return { read, detect, recognize };
+  }
+
+  const letterCount = (t) => [...t].filter((c) => /[\p{L}\p{N}]/u.test(c)).length;
+  /** Letters read, each counted by the reader's confidence in its line. */
+  const quality = (res) => res.items.reduce((s, it) => s + it.score * letterCount(it.text), 0);
+  /** Nothing read, read unsure, or a "line" as big as the picture (the detector lost the letters). */
+  function weak(res) {
+    if (!res.items.length) return true;
+    const letters = res.items.reduce((s, it) => s + letterCount(it.text), 0);
+    if (!letters || quality(res) / letters < 0.75) return true;
+    const area = (q) => Math.abs(q.reduce((s, p, i) => { const n = q[(i + 1) % q.length]; return s + p[0] * n[1] - n[0] * p[1]; }, 0)) / 2;
+    return res.items.some((it) => area(it.quad) > 0.6 * res.width * res.height);
   }
 
   /** Characters a line of this shape holds, roughly (a letter and its gap are about as wide as the line is high). */
@@ -863,6 +884,15 @@
     Georgian: "kat", Armenian: "hye", Han: "chi_sim", Japanese: "jpn", Hangul: "kor", Tamil: "tam", Telugu: "tel",
   };
 
+  let enOnlyCache = null;
+  function englishOnly(data) {
+    if (!enOnlyCache || enOnlyCache.data !== data) {
+      const tur = data.stopwords.tur || new Set();
+      enOnlyCache = { data, set: new Set([...(data.stopwords.eng || [])].filter((w) => !tur.has(w))) };
+    }
+    return enOnlyCache.set;
+  }
+
   function functionWords(text, data) {
     const words = (text.match(/\p{L}+/gu) || []).map((w) => w.toLocaleLowerCase());
     const scores = {};
@@ -944,10 +974,16 @@
     // unless another language has more function words (ü and ö alone say
     // nothing: German and Swedish have them too). As identify_language in pipeline.py.
     const fw = functionWords(text, data);
+    // Mostly common Turkish (or English) words, and fewer than two function words of
+    // another language: "Yapay zekâ a ve görüntü" is not Czech, "No smoking" not Spanish.
+    const [trShare, enShare] = restorer && restorer.wordShares ? restorer.wordShares(text, englishOnly(data)) : [0, 0];
+    const others = top ? (fw[top] || 0) * (text.match(/\p{L}+/gu) || []).length / 10 : 0;
     const turkish = lang ? lang === "tur"
-      : ((top === "tur" || top === "aze") && score >= 0.8) || (evidence === "tur" && (fw[top] || 0) <= (fw.tur || 0));
+      : ((top === "tur" || top === "aze") && score >= 0.8) || (trShare >= 0.5 && others <= 2) ||
+        (evidence === "tur" && (fw[top] || 0) <= (fw.tur || 0));
+    const english = !turkish && enShare >= 0.6 && trShare < 0.2 && (top === "eng" || others < 2);
     // Function words and letters name the language; the word lists decide when they cannot.
-    const language = lang || (turkish ? "tur" : score >= 1.5 ? top : evidence);
+    const language = lang || (turkish ? "tur" : english ? "eng" : score >= 1.5 ? top : evidence);
     const split = ["tur", "eng"].includes(language) ? language : null;
     const polish = (t) => {
       if (turkish && words) t = words.fixLetters(t);

@@ -66,6 +66,8 @@ class Reading:
     rotation: int             # clockwise turn of the photo: 0, 90, 180, 270
     upright: Callable         # image point -> point on the upright page (for reading order)
     timings: dict
+    prob: np.ndarray | None = None  # the detector's text probability map (for showing the steps)
+    pad: int = 0                    # rows added above and below a single-line strip before detection
 
 
 class Session:
@@ -269,6 +271,7 @@ class Reader:
             r = min(LIMIT_MIN / min(w, h), 2400 / max(w, h))
         rw, rh = max(32, round(w * r / 32) * 32), max(32, round(h * r / 32) * 32)
         prob = self.det(_chw(_resize(img, rw, rh))[None])[0, 0]
+        self.last_prob = prob
         return db_boxes(prob, w, h)
 
     def classify(self, crops: list[np.ndarray]) -> list[bool]:
@@ -392,7 +395,8 @@ class Reader:
         lines = _drop_specks(lines)
         used = sorted({ln.model for ln in lines} - {model})
         timings["total"] = round((time.perf_counter() - t0) * 1000)
-        return Reading(lines, "+".join([model, *used]), rotation, upright, timings)
+        return Reading(lines, "+".join([model, *used]), rotation, upright, timings,
+                       getattr(self, "last_prob", None), pad)
 
     def _probe(self, crops, recs, rot, model, probe, can_use) -> None:
         """Read again, with other alphabets and turned around, the lines the first model could not read."""

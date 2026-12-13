@@ -3,10 +3,11 @@ Build litera/data/tr_freq.txt.gz: how often Turkish word forms are used.
 
 Source: FrequencyWords by Hermit Dave (github.com/hermitdave/FrequencyWords,
 content/2018/tr/tr_full.txt), word counts from the OpenSubtitles 2018 corpus,
-CC BY-SA 4.0. Kept: words of letters only, used 10 times or more, that share
-their unaccented form with another spelling or carry Turkish letters, since
-these are the ones the letter restorer has to choose between
-("sise" or "şişe", "acil" or "açıl").
+CC BY-SA 4.0. Kept: words of letters only used 20 times or more (the speller
+corrects a misread word to one of these: "zoman" -> "zaman"), and those used 10
+times or more that share their unaccented form with another spelling or carry
+Turkish letters, since the letter restorer chooses between them ("sise" or
+"şişe", "acil" or "açıl").
 
 Format: words from the most to the least used; a line "#n" starts the words
 used about 2^(n/2) times.
@@ -29,7 +30,7 @@ sys.path.insert(0, str(ROOT))
 
 from litera.core.turkish import DATA, fold  # noqa: E402
 
-MIN_COUNT = 10
+MIN_COUNT, MIN_COUNT_ALL = 10, 20
 
 
 def main() -> None:
@@ -48,7 +49,8 @@ def main() -> None:
     with gzip.open(DATA, "rt", encoding="utf-8") as f:
         lexicon = set(f.read().split())
     groups: dict[str, int] = collections.Counter(fold(w) for w in set(counts) | lexicon)
-    kept = sorted((w for w in counts if groups[fold(w)] > 1 or fold(w) != w), key=lambda w: (-counts[w], w))
+    kept = sorted((w for w in counts if counts[w] >= MIN_COUNT_ALL or groups[fold(w)] > 1 or fold(w) != w),
+                  key=lambda w: (-counts[w], w))
     lines, level = [], None
     for w in kept:
         b = int(2 * math.log2(counts[w]))

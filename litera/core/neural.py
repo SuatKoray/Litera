@@ -254,13 +254,65 @@ def run_neural(image: np.ndarray, script: str | None = None, variant: str = "neu
         with _lock:
             reading = reader.read(bgr, model=explicit or "multi", explicit=bool(explicit), probe=probe,
                                   can_use=lambda m, download: has_model(m), max_side=1024 if fast else 1600)
+        if not fast and _weak(reading, bgr.shape):
+            # Hairline letters and some large lettering only show at a smaller detector
+            # scale: one more look at 1024 px, kept when it reads clearly more.
+            with _lock:
+                again = reader.read(bgr, model=explicit or "multi", explicit=bool(explicit), probe=probe,
+                                    can_use=lambda m, download: has_model(m), max_side=1024)
+            if _quality(again) > 1.2 * _quality(reading):
+                reading = again
     except Exception as exc:  # noqa: BLE001
         log.warning("neural read failed: %s", exc)
         return None
     out = reading_output(reading, variant, 1.0 / shrink)
+    out.shown = (bgr, reading)  # for the steps panel: what the detector saw and the lines it cut out
     log.info("neural %s: %d lines, conf %.1f, turn %d, %.0f ms", reading.model, len(reading.lines), out.mean_conf,
              reading.rotation, (time.perf_counter() - t0) * 1000)
     return out
+
+
+def _quality(reading: ppocr.Reading) -> float:
+    """Letters read, each counted by the reader's confidence in its line."""
+    return sum(ln.conf * sum(ch.isalnum() for ch in ln.text) for ln in reading.lines)
+
+
+def _weak(reading: ppocr.Reading, shape: tuple) -> bool:
+    """Nothing read, read unsure, or a 'line' as big as the picture (the detector lost the letters)."""
+    if not reading.lines:
+        return True
+    letters = sum(sum(ch.isalnum() for ch in ln.text) for ln in reading.lines)
+    if letters == 0 or _quality(reading) / letters < 0.75:
+        return True
+    area = shape[0] * shape[1]
+    return any(cv2.contourArea(ln.quad.astype(np.float32)) > 0.6 * area for ln in reading.lines)
+
+
+def step_pictures(out: OcrOutput) -> list[tuple[str, int, dict, np.ndarray]]:
+    """
+    The detector's text map and the lines cut out of the photo, as (key, ms,
+    params, picture), to show how the reading was made: text found -> line
+    regions cut out (ROI) -> each line read.
+    """
+    shown = getattr(out, "shown", None)
+    if shown is None or shown[1].prob is None:
+        return []
+    bgr, reading = shown
+    prob = np.clip(reading.prob, 0, 1)
+    if reading.pad:  # leave out the rows added above and below a single-line strip
+        cut = int(round(reading.pad * prob.shape[0] / (bgr.shape[0] + 2 * reading.pad)))
+        prob = prob[cut:prob.shape[0] - cut] if prob.shape[0] > 2 * cut else prob
+    heat = np.dstack([56 * (1 - prob), 28 + 160 * prob ** 2, 20 + 235 * prob]).astype(np.uint8)  # as the phone app
+    s = min(1.0, 900 / max(bgr.shape[:2]))
+    lines = cv2.resize(bgr, None, fx=s, fy=s, interpolation=cv2.INTER_AREA) if s < 1 else bgr.copy()
+    thick = max(2, round(lines.shape[1] / 400))
+    for ln in reading.lines:
+        colour = (111, 163, 26) if ln.conf >= 0.8 else (0, 161, 224)  # sure: green, unsure: amber
+        cv2.polylines(lines, [np.round(ln.quad * s).astype(np.int32)], True, colour, thick, cv2.LINE_AA)
+    t = reading.timings
+    return [("detect", t.get("detect", 0), {"boxes": len(reading.lines)}, heat),
+            ("lines", t.get("crop", 0) + t.get("recognize", 0), {"lines": len(reading.lines), "model": reading.model},
+             lines)]
 
 
 def reading_output(reading: ppocr.Reading, variant: str, scale: float = 1.0) -> OcrOutput:

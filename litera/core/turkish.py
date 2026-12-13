@@ -114,6 +114,80 @@ def _english() -> frozenset[str]:
         return frozenset()
 
 
+# The speller: an unknown word one letter away from a common one ("zoman" ->
+# "zaman", "dinya" -> "dünya"), when that one is used this often and this many
+# times as often as any other one letter away.
+SPELL_MIN, SPELL_LEAD, SPELL_LEN = 30, 3, 4
+_ALPHABET = "abcdefghijklmnopqrstuvwxyz"
+
+
+def _edits(key: str) -> set[str]:
+    """Unaccented forms one deletion, insertion, change or swap away."""
+    out = set()
+    for i in range(len(key) + 1):
+        a, b = key[:i], key[i:]
+        if b:
+            out.add(a + b[1:])
+            out.update(a + c + b[1:] for c in _ALPHABET)
+        if len(b) > 1:
+            out.add(a + b[1] + b[0] + b[2:])
+        out.update(a + c + b for c in _ALPHABET)
+    out.discard(key)
+    return out
+
+
+def _spell(key: str) -> str | None:
+    """The common word one letter away from an unknown one, or None."""
+    if len(key) < SPELL_LEN:
+        return None
+    freq, forms = _frequency()
+    best: dict[str, tuple[float, str]] = {}
+    for e in _edits(key):
+        for f in forms.get(e, ()):
+            if e not in best or (freq[f], f) > best[e]:
+                best[e] = (freq[f], f)
+    if not best:
+        return None
+    ranked = sorted(best.values(), reverse=True)
+    if ranked[0][0] < SPELL_MIN or (len(ranked) > 1 and ranked[0][0] < SPELL_LEAD * ranked[1][0]):
+        return None
+    return ranked[0][1]
+
+
+# A word in common Turkish use (OpenSubtitles counts), for naming the language.
+# An English word ("stay", "never") may still turn up in Turkish subtitles a few hundred times.
+COMMON_USE, VERY_COMMON_USE, ENGLISH_MAX_USE = 100, 5000, 2000
+_LETTERS = re.compile(r"[^\W\d_]+")
+
+
+def word_shares(text: str) -> tuple[float, float]:
+    """
+    Shares of the letters (in words of 3+ letters) in common Turkish words, and
+    in English words rare in Turkish: "Ödev teslim tarihi" (1, 0), "Never
+    give up" (0, 1). Short words ("son", "a", "Sie") say little: function words
+    of other languages are Turkish words too.
+    """
+    from .langid import STOPWORDS  # English function words are common in Turkish subtitles too ("you")
+
+    freq, forms = _frequency()
+    english = _english()
+    en_only = STOPWORDS["eng"] - STOPWORDS["tur"]
+    tr = en = total = 0
+    for t in _LETTERS.findall(text):
+        if len(t) < 3:
+            continue
+        low = lower_tr(t)
+        use = max((freq[f] for f in forms.get(fold(low), ())), default=0.0)
+        total += len(t)
+        if low in en_only:
+            en += len(t)
+        elif use >= COMMON_USE and (low not in english or use >= VERY_COMMON_USE):
+            tr += len(t)
+        elif low in english and use < ENGLISH_MAX_USE:
+            en += len(t)
+    return (tr / total, en / total) if total else (0.0, 0.0)
+
+
 def _takes_away(word: str, candidate: str) -> bool:
     """Would the candidate take away a Turkish letter the reader wrote? (A capital I may be İ or I.)"""
     return any(a in "çğıöşüÇĞİÖŞÜ" and lower_tr(a) != b for a, b in zip(word, candidate))
@@ -150,7 +224,10 @@ def _harmonize(stem: str, suffix: str) -> str:
     out = []
     last = next((ch for ch in reversed(stem) if ch in BACK | FRONT), None)
     for ch in suffix:
-        if ch in "iı" and last is not None:
+        whole = stem + "".join(out)
+        if ch in "iı" and whole[-3:-1] in ("da", "de", "ta", "te") and whole[-1:] == "k":
+            ch = "i"  # "-daki" keeps its i: "kitaplarımızdakiler"
+        elif ch in "iı" and last is not None:
             ch = "ı" if last in BACK else "i"
         elif ch in "uü" and last is not None:
             ch = "u" if last in BACK else "ü"
@@ -202,6 +279,11 @@ def restore_word(word: str, keep_known: bool = False) -> str:
             return _cased(word, chosen)
         if low in _english():
             return word  # an English word ("generative"), and no Turkish spelling of it in use
+        if SPELLER and key not in _frequency()[1] and low not in words and key not in words and \
+                key not in unique and not _inflected(low, words):
+            spelled = _spell(key)
+            if spelled is not None:
+                return _cased(word, spelled)
     if restored is None and low not in words and key in words:
         restored = key  # "BISIKLET": the capital I's were İ
     if restored is None and low in words:
@@ -247,6 +329,24 @@ def restore_word(word: str, keep_known: bool = False) -> str:
     if _english_in_capitals(word, low, restored):
         return word
     return _cased(word, restored)
+
+
+# Turkish suffixes after a known stem: "kitap|larımızdan".
+_SUFFIX_RUN = re.compile(r"^(?:l[ae]r|[iı]m[iı]z|[uü]m[uü]z|s[iı]n[iı]z|[iıuü]n|[iıuü]m|[iıuü]n[iıuü]z|[dt][ae]n?|"
+                         r"[nyşs]?[iıuü]|[nys]?[ae]|[dt][iıuü][rk]?|[ln][ae]|c[iıuü]|ç[iıuü]|l[iıuü]k|s[iıuü]z|"
+                         r"m[ae]k|y[ae]n|k[iıuü]|y[iıuü]|[dt][iıuü]ğ[iıuü]|y[oö]r|m[iıuü]ş|c[ae]k|ken|"
+                         r"[iıuü]r|[ae]r|m[ae]|y[ae]|y[ae]c[ae]k|[iıuü]yor|yl[ae]|[dt][iıuü]r)+$")
+SPELLER = True
+
+
+def _inflected(low: str, words: frozenset[str]) -> bool:
+    """A known stem of 4+ letters followed only by Turkish suffixes: a word, if a rare one."""
+    freq, forms = _frequency()
+    for cut in range(len(low) - 1, 3, -1):
+        stem = low[:cut]
+        if (stem in words or stem in freq) and _SUFFIX_RUN.match(low[cut:]):
+            return True
+    return False
 
 
 def _english_in_capitals(word: str, low: str, restored: str) -> bool:

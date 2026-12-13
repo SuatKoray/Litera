@@ -32,7 +32,10 @@
     for (const c of [...stem].reverse()) if (isVowel(c)) { last = c; break; }
     let out = "";
     for (let c of suffix) {
-      if ((c === "i" || c === "ı") && last !== null) c = BACK.has(last) ? "ı" : "i";
+      const whole = [...(stem + out)];
+      if ((c === "i" || c === "ı") && ["da", "de", "ta", "te"].includes(whole.slice(-3, -1).join("")) && whole[whole.length - 1] === "k") {
+        c = "i";  // "-daki" keeps its i: "kitaplarımızdakiler"
+      } else if ((c === "i" || c === "ı") && last !== null) c = BACK.has(last) ? "ı" : "i";
       else if ((c === "u" || c === "ü") && last !== null) c = BACK.has(last) ? "u" : "ü";
       if (isVowel(c)) last = c;
       out += c;
@@ -50,6 +53,33 @@
   // A spelling wins over the one read when it is used this many times as often,
   // and over one with Turkish letters the reader wrote (öldü / oldu) only by far.
   const SWITCH = 5, SWITCH_AWAY = 20, MIN_USE = 20;
+  // The speller: an unknown word one letter away from a common one ("zoman" ->
+  // "zaman", "dinya" -> "dünya"), when that one is used this often and this many
+  // times as often as any other one letter away. As turkish.py.
+  const SPELL_MIN = 30, SPELL_LEAD = 3, SPELL_LEN = 4;
+  // A word in common Turkish use (OpenSubtitles counts), for naming the language.
+  // An English word ("stay", "never") may still turn up in Turkish subtitles a few hundred times.
+  const COMMON_USE = 100, VERY_COMMON_USE = 5000, ENGLISH_MAX_USE = 2000;
+  const ALPHABET = "abcdefghijklmnopqrstuvwxyz";
+  // Turkish suffixes after a known stem: "kitap|larımızdan".
+  const SUFFIX_RUN = /^(?:l[ae]r|[iı]m[iı]z|[uü]m[uü]z|s[iı]n[iı]z|[iıuü]n|[iıuü]m|[iıuü]n[iıuü]z|[dt][ae]n?|[nyşs]?[iıuü]|[nys]?[ae]|[dt][iıuü][rk]?|[ln][ae]|c[iıuü]|ç[iıuü]|l[iıuü]k|s[iıuü]z|m[ae]k|y[ae]n|k[iıuü]|y[iıuü]|[dt][iıuü]ğ[iıuü]|y[oö]r|m[iıuü]ş|c[ae]k|ken|[iıuü]r|[ae]r|m[ae]|y[ae]|y[ae]c[ae]k|[iıuü]yor|yl[ae]|[dt][iıuü]r)+$/u;
+
+  /** Unaccented forms one deletion, insertion, change or swap away. */
+  function edits(key) {
+    const out = new Set(), k = [...key];
+    for (let i = 0; i <= k.length; i++) {
+      const a = k.slice(0, i).join(""), b = k.slice(i);
+      if (b.length) {
+        const rest = b.slice(1).join("");
+        out.add(a + rest);
+        for (const c of ALPHABET) out.add(a + c + rest);
+      }
+      if (b.length > 1) out.add(a + b[1] + b[0] + b.slice(2).join(""));
+      for (const c of ALPHABET) out.add(a + c + b.join(""));
+    }
+    out.delete(key);
+    return out;
+  }
 
   /** tr_freq.txt.gz's text: words from the most to the least used; "#n" starts those used ~2^(n/2) times. */
   function readFrequency(text) {
@@ -126,6 +156,52 @@
       return used ? low : null;
     }
 
+    /** The common word one letter away from an unknown one, or null. */
+    function spell(key) {
+      if ([...key].length < SPELL_LEN) return null;
+      const best = new Map();
+      for (const e of edits(key)) {
+        for (const f of use.forms.get(e) || []) {
+          const u = use.freq.get(f), b = best.get(e);
+          if (!b || u > b[0] || (u === b[0] && f > b[1])) best.set(e, [u, f]);
+        }
+      }
+      if (!best.size) return null;
+      const ranked = [...best.values()].sort((a, b) => b[0] - a[0] || (b[1] > a[1] ? 1 : b[1] < a[1] ? -1 : 0));
+      if (ranked[0][0] < SPELL_MIN || (ranked.length > 1 && ranked[0][0] < SPELL_LEAD * ranked[1][0])) return null;
+      return ranked[0][1];
+    }
+
+    /** A known stem of 4+ letters followed only by Turkish suffixes: a word, if a rare one. */
+    function inflected(low) {
+      const l = [...low];
+      for (let cut = l.length - 1; cut > 3; cut--) {
+        const stem = l.slice(0, cut).join("");
+        if ((words.has(stem) || use.freq.has(stem)) && SUFFIX_RUN.test(l.slice(cut).join(""))) return true;
+      }
+      return false;
+    }
+
+    /**
+     * Shares of the letters (in words of 3+ letters) in common Turkish words, and in
+     * English words not common in Turkish. As word_shares in turkish.py.
+     */
+    function wordShares(text, enOnly = new Set()) {
+      let tr = 0, en = 0, total = 0;
+      for (const t of text.match(/\p{L}+/gu) || []) {
+        const n = [...t].length;
+        if (n < 3) continue;
+        const low = lowerTr(t);
+        let used = 0;
+        for (const f of use.forms.get(fold(low)) || []) used = Math.max(used, use.freq.get(f));
+        total += n;
+        if (enOnly.has(low)) en += n;  // English function words are common in Turkish subtitles too ("you")
+        else if (used >= COMMON_USE && (!eng.has(low) || used >= VERY_COMMON_USE)) tr += n;
+        else if (eng.has(low) && used < ENGLISH_MAX_USE) en += n;
+      }
+      return total ? [tr / total, en / total] : [0, 0];
+    }
+
     function cased(word, restored) {
       if (word === word.toUpperCase() && word !== word.toLowerCase()) return upperTr(restored);
       if (word[0] !== word[0].toLowerCase()) return upperTr(restored[0]) + restored.slice(1);
@@ -142,6 +218,10 @@
         if (chosen === low) return word;
         if (chosen !== null) return cased(word, chosen);
         if (eng.has(low)) return word;  // an English word ("generative"), and no Turkish spelling of it in use
+        if (!use.forms.has(key) && !words.has(low) && !words.has(key) && !unique.has(key) && !inflected(low)) {
+          const spelled = spell(key);
+          if (spelled !== null) return cased(word, spelled);
+        }
       }
       if (restored === null && !words.has(low) && words.has(key)) restored = key;  // "BISIKLET": the capital I's were İ
       if (restored === null && words.has(low)) {
@@ -187,6 +267,7 @@
       size: words.size,
       words, unique,
       useEnglish: (set) => { eng = set; },
+      wordShares,
       /** Is this a Turkish word, possibly written without its Turkish letters? */
       knows: (w) => { const low = lowerTr(w); return words.has(low) || unique.has(fold(low)) || best.has(fold(low)); },
     };

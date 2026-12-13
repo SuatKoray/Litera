@@ -265,8 +265,12 @@ def brighten_colour(img: np.ndarray) -> np.ndarray:
         return img
     lab = cv2.cvtColor(img, cv2.COLOR_BGR2LAB)
     lightness = lab[..., 0]
-    lo, hi = np.percentile(lightness[::4, ::4], (5, 95))
+    lo, mid, hi, top = np.percentile(lightness[::4, ::4], (5, 50, 95, 99))
     if hi >= 150 and hi - lo >= 60:  # some part of the picture is well lit, with contrast
+        return img
+    if top >= 150 and top - mid >= 90:
+        # Bright writing on a dark board: already clear, and CLAHE would bring up
+        # the half-wiped chalk of earlier lessons as text.
         return img
     lab[..., 0] = cv2.createCLAHE(clipLimit=2.5, tileGridSize=(8, 8)).apply(lightness)
     return cv2.cvtColor(lab, cv2.COLOR_LAB2BGR)
