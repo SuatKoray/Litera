@@ -409,3 +409,42 @@ def test_neural_layout_keeps_table_rows():
         items.append((620, 10 + 30 * i, 700, 30 + 30 * i, f"c{i}", 0.9))
     lines = layout_lines(items, "neural/multi", "light").text.split("\n")
     assert lines[0] == "a0 b0 c0" and lines[4] == "a4 b4 c4"
+
+
+@pytest.mark.parametrize("read, expected", [
+    ("BISIKLET GIRIŞ IÇIN", "BİSİKLET GİRİŞ İÇİN"),       # capital I's that were İ
+    ("sise yillar kasirganin", "şişe yıllar kasırganın"),  # the more common spelling
+    ("Acil cikis", "Acil çıkış"),                          # "acil" is a word: kept
+    ("SU MALZEMELERI", "SU MALZEMELERİ"),                 # "su" (water) kept, though "şu" is commoner
+    ("STATION ACTIVE", "STATION ACTIVE"),                  # English in capitals keeps its I
+    ("Generative Recurrent", "Generative Recurrent"),      # English terms in Turkish text
+    ("zoman dinya olorak", "zaman dünya olarak"),          # one letter away from a common word
+    ("çalışmalarımızdan kitaplarımızdakiler", "çalışmalarımızdan kitaplarımızdakiler"),
+])
+def test_turkish_words_restored_by_use(read, expected):
+    from litera.core import turkish
+
+    assert turkish.restore(read) == expected
+
+
+def test_turkish_letter_misreads():
+    from litera.core import turkish
+
+    fixed = turkish.restore(turkish.fix_letters("DOČAL DESTEČi İNGİLİ2 GiRişi SANDViÇ"))
+    assert fixed == "DOĞAL DESTEĞİ İNGİLİZ GİRİŞİ SANDVİÇ"
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("Yapay zekâ a ve görüntüu\nişleme birlikte çaligir", "tur"),   # "a", "ve" are Czech too
+    ("GÖRÜNTÜ İŞLEME ÖDEVİ\nSON GECEYE KALDI", "tur"),            # "son" is French too
+    ("No smoking", "eng"),                                          # "no" is Spanish too
+    ("Stay strong", "eng"),
+    ("Can you help me", "eng"),
+    ("oldugu blede butip hich yer sarsatloa olduk", "tur"),         # handwriting read badly
+    ("Die Katze sitzt auf dem Tisch und schläft", "deu"),
+    ("O sol nasce para todos", "por"),
+])
+def test_language_from_common_words(text, expected):
+    from litera.core.pipeline import identify_language
+
+    assert identify_language(text, "neural/multi", "Latin") == expected

@@ -40,3 +40,12 @@ def test_samples():
     russian = r["Rusça, yan çekilmiş.png"]
     assert "cyrillic" in russian["model"] and russian["language"] == "rus"
     assert russian["text"].startswith("Распознавание текста")
+
+
+def test_boards_and_signs():
+    r = read("Beyaz tahta, el yazısı.jpg", "Kara tahta, tebeşir.jpg", "Yol tabelası.jpg", "İnternetten görsel.jpg")
+    board = r["Beyaz tahta, el yazısı.jpg"]["text"]
+    assert board.replace("İş", "iş") == "Görüntü işleme Dersi\nOptik Karakter Tanıma"  # İ of a hand may read as i
+    assert r["Kara tahta, tebeşir.jpg"]["language"] == "tur"
+    assert "Çorlu" in r["Yol tabelası.jpg"]["text"] and "Tekirdağ" in r["Yol tabelası.jpg"]["text"]
+    assert r["İnternetten görsel.jpg"]["language"] == "tur"
