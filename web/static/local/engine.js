@@ -983,10 +983,13 @@
     // another language: "Yapay zekâ a ve görüntü" is not Czech, "No smoking" not Spanish.
     const [trShare, enShare] = restorer && restorer.wordShares ? restorer.wordShares(words ? words.fixLetters(text) : text, englishOnly(data)) : [0, 0];
     const others = top ? (fw[top] || 0) * (text.match(/\p{L}+/gu) || []).length / 10 : 0;
-    const turkish = lang ? lang === "tur"
+    let turkish = lang ? lang === "tur"
       : ((top === "tur" || top === "aze") && score >= 0.8) || (trShare >= 0.5 && others <= 2) ||
         (evidence === "tur" && (fw[top] || 0) <= (fw.tur || 0));
     const english = !turkish && enShare >= 0.6 && trShare < 0.2 && (top === "eng" || others < 2);
+    // Some Turkish words and nothing that names another language: Turkish read badly
+    // (handwriting), which the letter restorer and speller then help.
+    if (!turkish && !english && !lang && trShare >= 0.15 && trShare > enShare && others < 2) turkish = true;
     // Function words and letters name the language; the word lists decide when they cannot.
     const language = lang || (turkish ? "tur" : english ? "eng" : score >= 1.5 ? top : evidence);
     const split = ["tur", "eng"].includes(language) ? language : null;

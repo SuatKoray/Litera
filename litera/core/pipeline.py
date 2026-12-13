@@ -613,6 +613,10 @@ def identify_language(text: str, model: str, script: str | None, explicit: bool 
             return "tur"
         if en_share >= 0.6 and tr_share < 0.2 and (top_lang == "eng" or others < 2):
             return "eng"
+        # Some Turkish words and nothing that names another language: Turkish read
+        # badly (handwriting), which the letter restorer and speller then help.
+        if tr_share >= 0.15 and tr_share > en_share and others < 2:
+            return "tur"
         if top_score >= STRONG_GUESS:
             return top_lang
         # Too little to tell: Turkish or English words, else no name rather than a guess.

@@ -32,17 +32,17 @@ a cheap 640 px webcam; 16 languages in 12 writing systems; and real Turkish docu
 
 | Set | Images | Plain Tesseract | Litera, computer | Litera, phone |
 |---|---:|---:|---:|---:|
-| Turkish handwriting: 14 fonts, 8 inks, 9 papers, dim / shadow / blur | 48 | 42.0 % | **98.5 %** | 97.3 % |
+| Turkish handwriting: 14 fonts, 8 inks, 9 papers, dim / shadow / blur | 48 | 42.0 % | **98.5 %** | 98.1 % |
 | English handwriting: 19 fonts | 24 | 37.0 % | **99.5 %** | 99.4 % |
-| Signs and screens on busy backgrounds | 32 | 58.5 % | **99.6 %** | 98.5 % |
-| Whiteboards, blackboards, walls, road signs, memes, slides (Turkish and English) | 87 | — | **98.4 %** | — |
-| Cheap webcam: 640 px, noisy, heavily compressed | 40 | 52.7 % | **99.5 %** | 98.4 % |
+| Signs and screens on busy backgrounds | 32 | 58.5 % | **99.6 %** | 99.5 % |
+| Whiteboards, blackboards, walls, road signs, memes, slides (Turkish and English) | 87 | — | 98.4 % | **98.5 %** |
+| Cheap webcam: 640 px, noisy, heavily compressed | 40 | 52.7 % | **99.5 %** | 99.0 % |
 | 16 languages in 12 writing systems | 27 | 30.0 % | **94.0 %** ¹ | 87.2 % ² |
-| Real Turkish document pages (OCRTurk), photographed | 30 | 58.3 % | **81.9 %** | 73.7 % ³ |
+| Real Turkish document pages (OCRTurk), photographed | 30 | 58.3 % | **81.9 %** | 77.7 % ³ |
 
 Character accuracy (100 − CER). *Plain Tesseract* reads the photo as it is with Turkish + English.
-On the boards set the language was named right on 98.9 % of the images, in 3.1 s on average (2-core
-test machine). The
+On the boards set the language was named right on 98.9 % of the images, in 3.1 s on the computer
+and 2.0 s with the phone engine on average (2-core test machine). The
 writing system was named right on every image of the first four sets, the language on 98–100 %.
 On document pages the order-free word score is 89.6 %: most of the remaining gap is reading order in
 tables and multi-column layouts, not misread words.
@@ -50,10 +50,10 @@ tables and multi-column layouts, not misread words.
 models for Hebrew, Armenian and Georgian. ³ The phone also reads figure labels the reference text leaves out.
 **Real photos.** Generated pictures show where the reader is weak; real ones show how good it is:
 
-| Real set | Images | Litera, computer |
-|---|---:|---:|
-| Turkish handwriting by 51 writers ([turkish-handwriting-dataset](https://github.com/firatkizilirmakk/turkish-handwriting-dataset), line scans and photographed pages) | 126 | 78.1 % characters |
-| Turkish street signs, shop fronts and posters photographed with phones ([MTST 200](https://github.com/mubastan/mtst200)) | 100 | 85.0 % of the labelled words found |
+| Real set | Images | Litera, computer | Litera, phone |
+|---|---:|---:|---:|
+| Turkish handwriting by 51 writers ([turkish-handwriting-dataset](https://github.com/firatkizilirmakk/turkish-handwriting-dataset), line scans and photographed pages): characters | 126 | 78.1 % | **80.1 %** |
+| Turkish street signs, shop fronts and posters photographed with phones ([MTST 200](https://github.com/mubastan/mtst200)): labelled words found | 100 | 85.0 % | **85.4 %** |
 
 The sign photos label only the main words of each picture (not the small print), so for them the
 share of labelled words read exactly right is the fair measure.
