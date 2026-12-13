@@ -39,8 +39,18 @@
     "ș": "ş", "Ș": "Ş", "ţ": "t", "ț": "t", "Ț": "T", "ə": "ae", "Ə": "AE", "í": "iı", "Í": "İI", "ì": "iı", "Ì": "İI",
     "ú": "üu", "Ú": "ÜU", "ù": "üu", "Ù": "ÜU", "û": "üu", "ó": "öo", "Ó": "ÖO", "ò": "öo", "õ": "öo", "á": "a", "à": "a",
     "ä": "a", "ã": "a", "é": "e", "è": "e", "ë": "e", "ê": "e", "ñ": "n", "ś": "ş", "Ś": "Ş", "ź": "z", "ł": "l",
+    "ū": "üu", "ō": "öo", "ā": "a",
+    // The breve of ğ read as a caron or an accent ("DOČAL", "AYIŞIĆI"), and ş read as §.
+    "Č": "ĞÇ", "č": "ğç", "Ć": "ĞÇ", "ć": "ğç", "Ǧ": "Ğ", "ǧ": "ğ", "Ĝ": "Ğ", "ĝ": "ğ", "§": "şŞ",
+    "ô": "öo", "Ô": "ÖO", "ï": "iı", "Ï": "İI",
   };
-  const FOREIGN_RE = /[șȘţțȚəƏíÍìÌúÚùÙûóÓòõáàäãéèëêñśŚźł]/;
+  const FOREIGN_RE = new RegExp(`[${Object.keys(FOREIGN).join("")}]`, "u");
+  // Digits read inside a word ("İNGİLİ2", "bayram1mız"): the letters they resemble.
+  const DIGIT_LETTERS = { "0": "oO", "1": "ıiIİl", "2": "zZ", "3": "eE", "4": "aA", "5": "sşSŞ", "6": "ğG", "8": "bB", "9": "gğ" };
+  const MIXED = /[\p{L}\p{Nd}]*(?:\p{L}[\p{Nd}§]|[\p{Nd}§]\p{L})[\p{L}\p{Nd}]*/gu;
+  const isLetter = (c) => /\p{L}/u.test(c);
+  const isUpper = (c) => c !== c.toLowerCase() && c === c.toUpperCase();
+  const isLower = (c) => c !== c.toUpperCase() && c === c.toLowerCase();
 
   /**
    * lists: {tur: [...], eng: [...]} (lower case); turkish: a restorer from
@@ -53,6 +63,7 @@
       tur: turkish ? turkish.words : new Set((lists.tur || []).map((w) => lower(w, "tur"))),
       eng: new Set((lists.eng || []).map((w) => w.toLowerCase())),
     };
+    if (turkish && turkish.useEnglish) turkish.useEnglish(lexicon.eng);  // English words in capitals keep their I
     const foldedTur = (w) => !!turkish && turkish.unique.has(T.fold(w));
 
     const glued = (p, lang) => { const a = [...p]; for (let i = 1; i < a.length; i++) if (SHORT[lang].has(a.slice(0, i).join("")) && SHORT[lang].has(a.slice(i).join(""))) return true; return false; };
@@ -131,8 +142,33 @@
     }
 
     /** Letters of other alphabets in Turkish words, put back as the Turkish letter that makes a word. */
+    function digits(w) {
+      const chars = [...w];
+      const letters = chars.filter(isLetter).length;
+      if (letters < 3 || letters < chars.length - 2) return w;  // a code or a number with a unit ("A101", "5kg")
+      let options = [""];
+      for (const ch of chars) {
+        const alt = DIGIT_LETTERS[ch] || FOREIGN[ch] || ch;
+        options = options.flatMap((o) => [...alt].map((a) => o + a)).slice(0, 64);
+      }
+      const found = turkish && options.find((o) => turkish.knows(o));
+      if (!found) return w;
+      return chars.every((c) => !isLetter(c) || isUpper(c)) ? T.upperTr(found) : found;
+    }
+
+    // A sign in capitals with dotted capitals read as small i ("GiRişi", "SANDViÇ").
+    function capitals(w) {
+      const chars = [...w];
+      const upper = chars.filter(isUpper).length;
+      const small = chars.filter(isLower);
+      if (upper >= 2 && chars.slice(1).some(isUpper) && small.every((c) => "iışçöüğ".includes(c)) &&
+          turkish && turkish.knows(T.upperTr(w))) return T.upperTr(w);
+      return w;
+    }
+
     function fixLetters(text) {
-      return text.replace(/[\p{L}$]+/gu, (word) => {
+      text = text.replace(MIXED, digits);
+      text = text.replace(/[\p{L}$]+/gu, (word) => {
         let w = word;
         if (/^\$\p{Ll}/u.test(w)) w = "Ş" + w.slice(1);  // "$iir": a handwritten Ş
         if (!FOREIGN_RE.test(w)) return w;
@@ -144,6 +180,7 @@
         const hit = turkish && options.find((o) => turkish.knows(o));
         return hit || options[0];
       });
+      return text.replace(/\p{L}+/gu, capitals);
     }
 
     return { evidence, splitText, splitWord, fixLetters, lexicon };

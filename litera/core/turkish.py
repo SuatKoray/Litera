@@ -78,6 +78,68 @@ def _lexicon() -> tuple[frozenset[str], dict[str, str]]:
 
 _BEST: dict[str, str] = {}
 
+FREQ = DATA.with_name("tr_freq.txt.gz")
+ENGLISH = DATA.with_name("en_words.txt.gz")
+# A spelling wins over the one read when it is used this many times as often,
+# and over one with Turkish letters the reader wrote (öldü / oldu) only by far.
+SWITCH, SWITCH_AWAY, MIN_USE = 5, 20, 20
+
+
+@functools.lru_cache(maxsize=1)
+def _frequency() -> tuple[dict[str, float], dict[str, list[str]]]:
+    """(word -> how often it is used, folded form -> its spellings), from tr_freq.txt.gz."""
+    try:
+        with gzip.open(FREQ, "rt", encoding="utf-8") as f:
+            tokens = f.read().split()
+    except OSError:
+        return {}, {}
+    freq: dict[str, float] = {}
+    forms: dict[str, list[str]] = {}
+    level = 0.0
+    for t in tokens:
+        if t[0] == "#":
+            level = 2 ** (int(t[1:]) / 2)
+            continue
+        freq[t] = level
+        forms.setdefault(fold(t), []).append(t)
+    return freq, forms
+
+
+@functools.lru_cache(maxsize=1)
+def _english() -> frozenset[str]:
+    try:
+        with gzip.open(ENGLISH, "rt", encoding="utf-8") as f:
+            return frozenset(f.read().split())
+    except OSError:
+        return frozenset()
+
+
+def _takes_away(word: str, candidate: str) -> bool:
+    """Would the candidate take away a Turkish letter the reader wrote? (A capital I may be İ or I.)"""
+    return any(a in "çğıöşüÇĞİÖŞÜ" and lower_tr(a) != b for a, b in zip(word, candidate))
+
+
+def _by_use(word: str, low: str, key: str) -> str | None:
+    """
+    The spelling of a word chosen by how often each spelling is used: the one
+    read, a more common one ("sise" -> "şişe", "IÇIN" -> "için"), or None when
+    no spelling of it is common enough to tell.
+    """
+    freq, forms = _frequency()
+    spellings = forms.get(key)
+    if not spellings:
+        return None
+    best = max(spellings, key=lambda f: (freq[f], f == low))
+    used, best_used = freq.get(low, 0.0), freq[best]
+    if best == low:
+        return low
+    need = SWITCH_AWAY if _takes_away(word, best) else SWITCH
+    if best_used >= max(need * used, MIN_USE):
+        if _english_in_capitals(word, low, best):
+            return low
+        return best
+    return low if used else None
+
 
 def available() -> bool:
     return bool(_lexicon()[0])
@@ -132,6 +194,14 @@ def restore_word(word: str, keep_known: bool = False) -> str:
         return word
     key = fold(low)
     restored = PREFER.get(key) if key in PREFER and PREFER[key] != low else None
+    if restored is None:
+        chosen = _by_use(word, low, key)
+        if chosen == low:
+            return word
+        if chosen is not None:
+            return _cased(word, chosen)
+    if restored is None and low not in words and key in words:
+        restored = key  # "BISIKLET": the capital I's were İ
     if restored is None and low in words:
         # The word list also contains common unaccented spellings ("yarin").
         # Switch only when the Turkish spelling is unambiguous and follows vowel
@@ -172,7 +242,21 @@ def restore_word(word: str, keep_known: bool = False) -> str:
         return word
     if any(a in "çğıöşüÇĞİÖŞÜ" and lower_tr(a) != b for a, b in zip(word, restored)):
         return word  # Turkish letters the reader did write are never taken away (a capital I may be İ)
-    # Keep the original capitalisation.
+    if _english_in_capitals(word, low, restored):
+        return word
+    return _cased(word, restored)
+
+
+def _english_in_capitals(word: str, low: str, restored: str) -> bool:
+    """An English word in capitals on a Turkish sign ("STATION", "ACTIVE") keeps its I."""
+    if "I" not in word or len(restored) != len(low) or restored not in _english():
+        return False
+    only_dots = all(a == b or (a == "ı" and b == "i") for a, b in zip(low, restored))
+    return only_dots and _frequency()[0].get(restored, 0.0) < 1000
+
+
+def _cased(word: str, restored: str) -> str:
+    """The restored spelling with the capitalisation of the word as read."""
     if word.isupper():
         return upper_tr(restored)
     if word[0].isupper():
@@ -195,7 +279,13 @@ _FOREIGN = {
     "Ì": "İI", "ú": "üu", "Ú": "ÜU", "ù": "üu", "Ù": "ÜU", "û": "üu", "ó": "öo", "Ó": "ÖO", "ò": "öo", "õ": "öo",
     "á": "a", "à": "a", "ä": "a", "ã": "a", "é": "e", "è": "e", "ë": "e", "ê": "e", "ñ": "n", "ś": "ş", "Ś": "Ş",
     "ź": "z", "ł": "l", "ū": "üu", "ō": "öo", "ā": "a",
+    # The breve of ğ read as a caron or an accent ("DOČAL", "AYIŞIĆI"), and ş read as §.
+    "Č": "ĞÇ", "č": "ğç", "Ć": "ĞÇ", "ć": "ğç", "Ǧ": "Ğ", "ǧ": "ğ", "Ĝ": "Ğ", "ĝ": "ğ", "§": "şŞ",
+    "ô": "öo", "Ô": "ÖO", "ê": "e", "ï": "iı", "Ï": "İI",
 }
+# Digits read inside a word ("İNGİLİ2", "bayram1mız"): the letters they resemble.
+_DIGIT_LETTERS = {"0": "oO", "1": "ıiIİl", "2": "zZ", "3": "eE", "4": "aA", "5": "sşSŞ", "6": "ğG", "8": "bB", "9": "gğ"}
+_MIXED = re.compile(r"[^\W_]*(?:[^\W\d_][\d§]|[\d§][^\W\d_])[^\W_]*")
 _FOREIGN_RE = re.compile("[" + "".join(_FOREIGN) + "]")
 _TOKEN = re.compile(r"\$?[^\W\d_]+")
 
@@ -209,6 +299,28 @@ def knows(word: str) -> bool:
 
 def fix_letters(text: str) -> str:
     """Letters of other alphabets in Turkish words, put back as the Turkish letter that makes a word."""
+    def digits(m: re.Match) -> str:
+        w = m.group(0)
+        letters = sum(ch.isalpha() for ch in w)
+        if letters < 3 or letters < len(w) - 2:
+            return w  # a code or a number with a unit ("A101", "5kg"), not a misread word
+        options = [""]
+        for ch in w:
+            options = [o + a for o in options for a in _DIGIT_LETTERS.get(ch, _FOREIGN.get(ch, ch))][:64]
+        found = next((o for o in options if knows(o)), None)
+        if found is None:
+            return w
+        return upper_tr(found) if all(ch.isupper() for ch in w if ch.isalpha()) else found
+
+    def capitals(m: re.Match) -> str:
+        # A sign in capitals with dotted capitals read as small i ("GiRişi", "SANDViÇ").
+        w = m.group(0)
+        upper = sum(ch.isupper() for ch in w)
+        small = {ch for ch in w if ch.islower()}
+        if upper >= 2 and any(ch.isupper() for ch in w[1:]) and small <= set("iışçöüğ") and knows(upper_tr(w)):
+            return upper_tr(w)
+        return w
+
     def fix(m: re.Match) -> str:
         w = m.group(0)
         if w.startswith("$") and len(w) > 1 and w[1].islower():
@@ -219,4 +331,6 @@ def fix_letters(text: str) -> str:
         for ch in w:
             options = [o + a for o in options for a in _FOREIGN.get(ch, ch)][:16]
         return next((o for o in options if knows(o)), options[0])
-    return _TOKEN.sub(fix, text)
+    text = _MIXED.sub(digits, text)
+    text = _TOKEN.sub(fix, text)
+    return _TOKEN.sub(capitals, text)

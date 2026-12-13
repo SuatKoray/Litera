@@ -47,9 +47,32 @@
     teşekkür lütfen hoşça hoş geldiniz görüşürüz merhaba sevgi şarkı müzik çalış çalışma`.split(/\s+/);
   const PREFER = new Map(PREFER_WORDS.map((w) => [fold(w), w]));
 
-  /** words: the word list (array of lower-case Turkish words). */
-  function createRestorer(list) {
+  // A spelling wins over the one read when it is used this many times as often,
+  // and over one with Turkish letters the reader wrote (öldü / oldu) only by far.
+  const SWITCH = 5, SWITCH_AWAY = 20, MIN_USE = 20;
+
+  /** tr_freq.txt.gz's text: words from the most to the least used; "#n" starts those used ~2^(n/2) times. */
+  function readFrequency(text) {
+    const freq = new Map(), forms = new Map();
+    let level = 0;
+    for (const t of text.split(/\s+/)) {
+      if (!t) continue;
+      if (t[0] === "#") { level = 2 ** (Number(t.slice(1)) / 2); continue; }
+      freq.set(t, level);
+      const k = fold(t), f = forms.get(k);
+      if (f) f.push(t); else forms.set(k, [t]);
+    }
+    return { freq, forms };
+  }
+
+  /**
+   * words: the word list (array of lower-case Turkish words). frequency: the
+   * text of tr_freq.txt.gz; english: a Set of English words (both optional).
+   */
+  function createRestorer(list, { frequency = null, english = null } = {}) {
     const words = new Set(list);
+    const use = frequency ? readFrequency(frequency) : { freq: new Map(), forms: new Map() };
+    let eng = english || new Set();
     const variants = new Map();
     for (const w of words) {
       const k = fold(w);
@@ -67,11 +90,59 @@
       if (less(rank(ranked[0]), rank(ranked[1]))) best.set(k, ranked[0]);
     }
 
+    /** Would the candidate take away a Turkish letter the reader wrote? (A capital I may be İ or I.) */
+    function takesAway(word, candidate) {
+      const o = [...word], r = [...candidate];
+      for (let i = 0; i < o.length && i < r.length; i++) {
+        if ("çğıöşüÇĞİÖŞÜ".includes(o[i]) && lowerTr(o[i]) !== r[i]) return true;
+      }
+      return false;
+    }
+
+    /** An English word in capitals on a Turkish sign ("STATION", "ACTIVE") keeps its I. */
+    function englishInCapitals(word, low, restored) {
+      const a = [...low], b = [...restored];
+      if (!word.includes("I") || a.length !== b.length || !eng.has(restored)) return false;
+      for (let i = 0; i < a.length; i++) if (a[i] !== b[i] && !(a[i] === "ı" && b[i] === "i")) return false;
+      return (use.freq.get(restored) || 0) < 1000;
+    }
+
+    /**
+     * The spelling chosen by how often each is used: the one read, a more common
+     * one ("sise" -> "şişe", "IÇIN" -> "için"), or null when none is common enough.
+     */
+    function byUse(word, low, key) {
+      const spellings = use.forms.get(key);
+      if (!spellings) return null;
+      let best = null, bestUsed = -1;
+      for (const f of spellings) {
+        const u = use.freq.get(f);
+        if (u > bestUsed || (u === bestUsed && f === low)) { best = f; bestUsed = u; }
+      }
+      const used = use.freq.get(low) || 0;
+      if (best === low) return low;
+      const need = takesAway(word, best) ? SWITCH_AWAY : SWITCH;
+      if (bestUsed >= Math.max(need * used, MIN_USE)) return englishInCapitals(word, low, best) ? low : best;
+      return used ? low : null;
+    }
+
+    function cased(word, restored) {
+      if (word === word.toUpperCase() && word !== word.toLowerCase()) return upperTr(restored);
+      if (word[0] !== word[0].toLowerCase()) return upperTr(restored[0]) + restored.slice(1);
+      return restored;
+    }
+
     function restoreWord(word) {
       if ([...word].length < 2) return word;
       const low = lowerTr(word);
       const key = fold(low);
       let restored = PREFER.has(key) && PREFER.get(key) !== low ? PREFER.get(key) : null;
+      if (restored === null) {
+        const chosen = byUse(word, low, key);
+        if (chosen === low) return word;
+        if (chosen !== null) return cased(word, chosen);
+      }
+      if (restored === null && !words.has(low) && words.has(key)) restored = key;  // "BISIKLET": the capital I's were İ
       if (restored === null && words.has(low)) {
         let variant = unique.get(key) || best.get(key);
         // One switch is enough when the harmonious spelling has two or more Turkish
@@ -105,9 +176,8 @@
       for (let i = 0; i < orig.length; i++) {
         if ("çğıöşüÇĞİÖŞÜ".includes(orig[i]) && lowerTr(orig[i]) !== rest[i]) return word;
       }
-      if (word === word.toUpperCase() && word !== word.toLowerCase()) return upperTr(restored);
-      if (word[0] !== word[0].toLowerCase()) return upperTr(restored[0]) + restored.slice(1);
-      return restored;
+      if (englishInCapitals(word, low, restored)) return word;
+      return cased(word, restored);
     }
 
     return {
@@ -115,6 +185,7 @@
       restore: (text) => text.replace(WORD, (m) => restoreWord(m)),
       size: words.size,
       words, unique,
+      useEnglish: (set) => { eng = set; },
       /** Is this a Turkish word, possibly written without its Turkish letters? */
       knows: (w) => { const low = lowerTr(w); return words.has(low) || unique.has(fold(low)) || best.has(fold(low)); },
     };

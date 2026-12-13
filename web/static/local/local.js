@@ -171,12 +171,12 @@
   let restorer = null, words = null, wordsLoading = null;
   function loadTurkish() {
     if (!wordsLoading && "DecompressionStream" in self) {
-      const list = (f) => fetch(asset(`static/local/${f}`))
-        .then((r) => new Response(r.body.pipeThrough(new DecompressionStream("gzip"))).text())
-        .then((text) => text.split(/\s+/).filter(Boolean));
-      wordsLoading = Promise.all([list("tr_words.dat"), list("en_words.dat")])
-        .then(([tur, eng]) => {
-          restorer = LiteraTurkish.createRestorer(tur);
+      const text = (f) => fetch(asset(`static/local/${f}`))
+        .then((r) => new Response(r.body.pipeThrough(new DecompressionStream("gzip"))).text());
+      const list = (f) => text(f).then((t) => t.split(/\s+/).filter(Boolean));
+      wordsLoading = Promise.all([list("tr_words.dat"), list("en_words.dat"), text("tr_freq.dat").catch(() => null)])
+        .then(([tur, eng, frequency]) => {
+          restorer = LiteraTurkish.createRestorer(tur, { frequency });
           words = LiteraWords.createWordTools({ eng }, restorer);
         })
         .catch(() => { wordsLoading = null; });

@@ -77,7 +77,8 @@ async function main() {
   });
   const data = DATA.load();
   const list = (f) => zlib.gunzipSync(fs.readFileSync(path.join(__dirname, "..", "..", "litera", "data", f))).toString().split(/\s+/).filter(Boolean);
-  const restorer = Turkish.createRestorer(list("tr_words.txt.gz"));
+  const frequency = zlib.gunzipSync(fs.readFileSync(path.join(__dirname, "..", "..", "litera", "data", "tr_freq.txt.gz"))).toString();
+  const restorer = Turkish.createRestorer(list("tr_words.txt.gz"), { frequency });
   const words = Words.createWordTools({ eng: list("en_words.txt.gz") }, restorer);
   for (const file of images) {
     const im = await b.call({ op: "image", path: file });

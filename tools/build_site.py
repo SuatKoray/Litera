@@ -168,6 +168,7 @@ def build(out: pathlib.Path, ort_dist: pathlib.Path, models: pathlib.Path, url: 
     # Word lists (gzip; served under a neutral name so no server re-encodes them).
     shutil.copy(ROOT / "litera" / "data" / "tr_words.txt.gz", out / "static" / "local" / "tr_words.dat")
     shutil.copy(ROOT / "litera" / "data" / "en_words.txt.gz", out / "static" / "local" / "en_words.dat")
+    shutil.copy(ROOT / "litera" / "data" / "tr_freq.txt.gz", out / "static" / "local" / "tr_freq.dat")
     (out / "static" / "local" / "data.json").write_text(json.dumps(engine_data(), ensure_ascii=False), encoding="utf-8")
 
     # Sample images (not PDFs: the phone engine reads images).

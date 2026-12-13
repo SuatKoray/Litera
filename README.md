@@ -230,7 +230,7 @@ litera/
 │   ├── languages.py    language and script catalogue (EN / TR names)
 │   ├── langid.py       language guess for Latin-script text
 │   └── metrics.py      CER / WER
-├── data/               Turkish and English word lists (from Tesseract's dictionaries)
+├── data/               Turkish and English word lists (from Tesseract's dictionaries), Turkish word frequencies
 ├── bench/              camera simulator, labelled sets and the benchmark
 └── server.py           Starlette app and REST API
 web/                    interface (HTML, CSS, JS), no build step
@@ -314,3 +314,5 @@ içine indirilir. Kaldırmak için klasörü silmeniz yeterlidir.
 ## License
 
 [MIT](LICENSE)
+
+`litera/data/tr_freq.txt.gz` is built by `tools/build_freq.py` from [FrequencyWords](https://github.com/hermitdave/FrequencyWords) by Hermit Dave (OpenSubtitles 2018 word counts), licensed CC BY-SA 4.0.
