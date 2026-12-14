@@ -106,8 +106,8 @@ These cases run in the test suite (`tests/test_languages.py`). Real-photo result
   Script models read every language written in that alphabet.
 - **Two engines.** Tesseract 5 with language dictionaries for print; PP-OCRv6 (ONNX Runtime) for
   handwriting, coloured ink, webcam frames and signs. Both read in parallel and the more confident
-  reading is kept. Turkish letters the neural reading misses (ı, ş, ğ) are restored with a
-  222,000-word Turkish lexicon.
+  reading is kept. Turkish letters the neural reading misses (ı, ş, ğ) are restored by how often
+  each spelling is used in Turkish (313,572-word frequency list).
 - **On the phone, by itself.** The phone app runs the same neural models in the browser (ONNX
   Runtime Web): no Wi-Fi or computer needed, photos never leave the phone, and after the first visit it
   works offline. Live camera scan, upside-down and sideways pages, other alphabets and the Turkish
@@ -320,10 +320,11 @@ arayüzde görülebilir.
   aranabilir ve kopyalanabilir.
 
 Kamera fotoğrafına benzeyen 201 etiketli görüntüde (el yazısı, tabela, ucuz webcam, 16 dil, gerçek
-Türkçe belgeler) Litera'nın bilgisayardaki karakter doğruluğu Türkçe el yazısında %97,8, İngilizce el
-yazısında %99,2, tabelalarda %99,5, düşük çözünürlüklü kamerada %98,9'dur; yalnız Tesseract bu
-görüntülerde %30–58 arasında kalır. Telefon uygulaması aynı görüntülerde %97,3 / %99,4 / %98,5 /
-%98,4 doğruluğa ulaşır. Telefon ve bilgisayar aynı yapay zekâ okuma algoritmasını kullanır.
+Türkçe belgeler) Litera'nın bilgisayardaki karakter doğruluğu Türkçe el yazısında %98,5, İngilizce el
+yazısında %99,5, tabelalarda %99,6, düşük çözünürlüklü kamerada %99,5'tir; yalnız Tesseract bu
+görüntülerde %30–58 arasında kalır. Telefon uygulaması aynı görüntülerde %98,1 / %99,4 / %99,5 /
+%99,0 doğruluğa ulaşır. Tahta, duvar ve tabela setinde doğruluk %98,4, 51 kişinin gerçek Türkçe el
+yazısında %80,4'tür. Telefon ve bilgisayar aynı yapay zekâ okuma algoritmasını kullanır.
 
 **Kurulum:** `Litera.exe`'ye çift tıklayın. İlk açılışta gerekli her şey yalnızca `Litera` klasörünün
 içine indirilir. Kaldırmak için klasörü silmeniz yeterlidir.
