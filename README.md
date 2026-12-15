@@ -323,14 +323,15 @@ arayüzde görülebilir.
 - **Aranabilir PDF:** "PDF kaydet", fotoğrafı düzeltilmiş, temiz bir sayfaya çevirir; içindeki metin
   aranabilir ve kopyalanabilir.
 
-Kamera fotoğrafına benzeyen 201 etiketli görüntüde (el yazısı, tabela, ucuz webcam, 16 dil, gerçek
-Türkçe belgeler) Litera'nın bilgisayardaki karakter doğruluğu Türkçe el yazısında %98,5, İngilizce el
+Kamera fotoğrafına benzeyen etiketli test görüntülerinde (el yazısı, tabela, ucuz webcam) Litera'nın bilgisayardaki karakter doğruluğu Türkçe el yazısında %98,5, İngilizce el
 yazısında %99,5, tabelalarda %99,6, düşük çözünürlüklü kamerada %99,5'tir; yalnız Tesseract bu
-görüntülerde %30–58 arasında kalır. Telefon uygulaması aynı görüntülerde %98,1 / %99,4 / %99,5 /
+görüntülerde %37–58,5 arasında kalır. Telefon uygulaması aynı görüntülerde %98,1 / %99,4 / %99,5 /
 %99,0 doğruluğa ulaşır. Tahta, duvar ve tabela setinde doğruluk %98,4, 51 kişinin gerçek Türkçe el
-yazısında %80,4'tür. Telefon ve bilgisayar aynı yapay zekâ okuma algoritmasını kullanır.
+yazısında %80,4'tür. Telefon deneme sürümü aynı yapay zekâ modellerini kullanır; OpenCV ön işleme hattı ve
+Tesseract yalnızca bilgisayar sürümündedir.
 
-**Kurulum:** `Litera.exe`'ye çift tıklayın. İlk açılışta gerekli her şey yalnızca `Litera` klasörünün
+**Kurulum:** Depoyu indirip bir klasöre çıkarın, [Releases](https://github.com/SuatKoray/Litera/releases)
+bölümündeki `Litera.exe`'yi aynı klasöre koyup çift tıklayın. İlk açılışta gerekli her şey yalnızca `Litera` klasörünün
 içine indirilir. Kaldırmak için klasörü silmeniz yeterlidir.
 
 **Proje raporu:** [docs/Litera_Proje_Raporu.pdf](docs/Litera_Proje_Raporu.pdf): yöntemlerin konu
