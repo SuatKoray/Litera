@@ -16,6 +16,10 @@
   <img src="docs/screenshot-desktop.png" alt="Litera on Windows: recognised words highlighted on the image, editable text on the right, processing steps below">
 </p>
 
+<p align="center">
+  Project report (Turkish): <a href="docs/Litera_Proje_Raporu.pdf">docs/Litera_Proje_Raporu.pdf</a>
+</p>
+
 ## Why
 
 Most OCR demos work on clean scans. Real photos have shadows, glare, a tilted phone, a dark-mode
@@ -328,6 +332,9 @@ yazısında %80,4'tür. Telefon ve bilgisayar aynı yapay zekâ okuma algoritmas
 
 **Kurulum:** `Litera.exe`'ye çift tıklayın. İlk açılışta gerekli her şey yalnızca `Litera` klasörünün
 içine indirilir. Kaldırmak için klasörü silmeniz yeterlidir.
+
+**Proje raporu:** [docs/Litera_Proje_Raporu.pdf](docs/Litera_Proje_Raporu.pdf): yöntemlerin konu
+anlatımı, sistem tasarımı, kodun kritik bölümleri, kullanım kılavuzu ve test sonuçları.
 
 **Ekip:** Suat Koray Ölmez, Abdulsamet Küçük, Oğuzhan Okumuş
 
